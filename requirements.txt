@@ -2,6 +2,8 @@ fastapi
 uvicorn
 httpx
 feedparser
-motor
 python-dotenv
+motor
+pymongo
 apscheduler
+groq
