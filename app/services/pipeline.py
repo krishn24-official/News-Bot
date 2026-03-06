@@ -56,14 +56,14 @@ async def run_pipeline():
     print("🔎 Filtered Articles:", len(filtered_articles))
 
     # limit AI usage
-    filtered_articles = filtered_articles[:50]
+    filtered_articles = filtered_articles[:20]
 
     sent_count = 0
 
     for article in filtered_articles:
 
         # stop after sending 5 new articles
-        if sent_count >= 5:
+        if sent_count >= 7:
             break
 
         print("Processing:", article["title"])
