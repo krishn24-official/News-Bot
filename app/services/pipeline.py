@@ -1,4 +1,4 @@
-from app.sources.reddit import get_reddit_news
+# from app.sources.reddit import get_reddit_news
 from app.sources.youtube_rss import fetch_youtube_news
 from app.sources.youtube_rss import fetch_fast_youtube
 from app.sources.animecorner import fetch_animecorner_news
@@ -14,6 +14,11 @@ from app.sources.crunchyroll import fetch_crunchyroll_news
 from app.sources.mal_news import fetch_mal_news
 from app.sources.boxoffice import fetch_boxoffice_news
 from app.sources.anime_trending import fetch_trending_anime
+from app.sources.youtube_trailer_monitor import fetch_fast_youtube
+from app.sources.google_trends import fetch_google_trends
+from app.sources.twitter_rss import fetch_twitter_news
+from app.sources.imdb_news import fetch_imdb_news
+from app.sources.studio_press import fetch_studio_press
 
 import asyncio
 
@@ -23,7 +28,7 @@ async def run_pipeline():
     print("🚀 Running News Pipeline...")
 
     # fetch sources
-    reddit_articles = await get_reddit_news()
+    # reddit_articles = await get_reddit_news()
     youtube_articles = await fetch_youtube_news()
     youtube_fast_articles = await fetch_fast_youtube()
     animecorner_articles = await fetch_animecorner_news()
@@ -33,11 +38,16 @@ async def run_pipeline():
     mal_articles = await fetch_mal_news()
     boxoffice_articles = await fetch_boxoffice_news()
     trending_articles = await fetch_trending_anime()
+    # youtube_fast_articles = await fetch_fast_youtube()
+    google_trends = await fetch_google_trends()
+    twitter_news = await fetch_twitter_news()
+    imdb_news = await fetch_imdb_news()
+    studio_news = await fetch_studio_press()
 
     # combine sources
     all_articles = (
-    reddit_articles
-    + youtube_articles
+    # reddit_articles
+    youtube_articles
     + youtube_fast_articles
     + animecorner_articles
     + ann_articles
@@ -46,6 +56,10 @@ async def run_pipeline():
     + mal_articles
     + boxoffice_articles
     + trending_articles
+    + google_trends
+    + twitter_news
+    + imdb_news
+    + studio_news
 )
 
     print("📰 Total Articles:", len(all_articles))
@@ -56,14 +70,14 @@ async def run_pipeline():
     print("🔎 Filtered Articles:", len(filtered_articles))
 
     # limit AI usage
-    filtered_articles = filtered_articles[:20]
+    filtered_articles = filtered_articles[:50]
 
     sent_count = 0
 
     for article in filtered_articles:
 
         # stop after sending 5 new articles
-        if sent_count >= 7:
+        if sent_count >= 20:
             break
 
         print("Processing:", article["title"])

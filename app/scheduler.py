@@ -7,7 +7,7 @@ def start_scheduler(job_function):
     if not scheduler.running:
         scheduler.add_job(
             job_function,
-            IntervalTrigger(minutes=10),
+            IntervalTrigger(minutes=3),
             id="news_pipeline",
             replace_existing=True,
         )
