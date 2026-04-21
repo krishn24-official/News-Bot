@@ -1,6 +1,8 @@
 import feedparser
 import time
 
+from app.services.date_utils import parse_published_entry
+
 CRUNCHYROLL_RSS = "https://www.crunchyroll.com/newsrss"
 
 
@@ -13,14 +15,15 @@ async def fetch_crunchyroll_news():
         feed = feedparser.parse(CRUNCHYROLL_RSS)
 
         for entry in feed.entries:
-
-            published_ts = time.mktime(entry.published_parsed)
+            published_at = parse_published_entry(entry)
+            if not published_at:
+                continue
 
             articles.append({
                 "title": entry.title,
                 "url": entry.link,
                 "source": "crunchyroll",
-                "created_utc": published_ts
+                "published_at": published_at
             })
 
     except Exception as e:

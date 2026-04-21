@@ -96,7 +96,9 @@ def filter_news(articles):
 
     for article in articles:
 
-        title = article["title"].lower()
+        title = article.get("title", "").lower()
+        if not title:
+            continue
 
         # 🚫 Skip questions / discussions
         if any(q in title for q in QUESTION_PATTERNS):

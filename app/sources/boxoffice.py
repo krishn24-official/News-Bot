@@ -1,6 +1,8 @@
 import feedparser
 import time
 
+from app.services.date_utils import parse_published_entry
+
 BOXOFFICE_RSS = "https://www.boxofficemojo.com/rss/"
 
 async def fetch_boxoffice_news():
@@ -12,14 +14,15 @@ async def fetch_boxoffice_news():
         feed = feedparser.parse(BOXOFFICE_RSS)
 
         for entry in feed.entries:
-
-            published_ts = time.mktime(entry.published_parsed)
+            published_at = parse_published_entry(entry)
+            if not published_at:
+                continue
 
             articles.append({
                 "title": entry.title,
                 "url": entry.link,
                 "source": "boxoffice",
-                "created_utc": published_ts
+                "published_at": published_at
             })
 
     except Exception as e:

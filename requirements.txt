@@ -8,3 +8,6 @@ pymongo
 apscheduler
 groq
 pytrends
+tweepy
+python-dateutil
+Pillow

@@ -3,6 +3,8 @@ import httpx
 import time
 import re
 
+from app.services.date_utils import normalize_datetime, parse_published_entry
+
 
 CHANNELS = {
 
@@ -51,7 +53,7 @@ CHANNELS = {
     "20th Century Studios": "UC2-BeLxzUBSs0uSrmzWhJuQ",
     "A24": "UCuPivVjnfNo4mb3Oog_frZg",
 
-    # 🎬 Trailer Channels (very important)
+    # 🎬 Trailer Channels
     "Rotten Tomatoes Trailers": "UCi8e0iOVk1fEOogdfu4YgfA",
     "JoBlo Movie Trailers": "UCwBVegPrhU9oC8kV6y0l7pQ",
     "FilmSelect Trailer": "UCk5qv4hC3V9d8m1V9VY6r7Q",
@@ -80,6 +82,29 @@ KEYWORDS = [
 ]
 
 
+def extract_description(entry) -> str:
+    """
+    Extracts and cleans description from a YouTube RSS entry.
+    Looks for cast, director, music, release date info.
+    Returns empty string if nothing useful found.
+    """
+    description = ""
+
+    # Try different fields feedparser may populate
+    if hasattr(entry, "summary"):
+        description = entry.summary
+    elif hasattr(entry, "description"):
+        description = entry.description
+    elif hasattr(entry, "content") and entry.content:
+        description = entry.content[0].get("value", "")
+
+    # Strip HTML tags
+    description = re.sub(r"<[^>]+>", "", description).strip()
+
+    # Limit to first 500 chars to keep it relevant
+    return description[:500] if description else ""
+
+
 # -----------------------------
 # 📺 RSS YouTube (accurate)
 # -----------------------------
@@ -100,22 +125,23 @@ async def fetch_youtube_news():
 
             for entry in feed.entries:
 
-                published_ts = time.mktime(entry.published_parsed)
+                published_at = parse_published_entry(entry)
+                if not published_at:
+                    continue
 
-                if current_time - published_ts <= last_48_hours:
-
+                if (time.time() - published_at.timestamp()) <= last_48_hours:
                     title = entry.title.lower()
-
                     if any(k in title for k in KEYWORDS):
-
                         video_id = entry.yt_videoid
+                        description = extract_description(entry)
 
                         articles.append({
                             "title": entry.title,
                             "url": f"https://youtube.com/watch?v={video_id}",
                             "source": "youtube",
                             "youtube_id": video_id,
-                            "created_utc": published_ts
+                            "description": description,
+                            "published_at": published_at
                         })
 
         except Exception as e:
@@ -145,7 +171,6 @@ async def fetch_fast_youtube():
                 html = response.text
 
                 videos = re.findall(r"watch\?v=(.{11})", html)
-
                 unique_videos = list(dict.fromkeys(videos))[:5]
 
                 for video_id in unique_videos:
@@ -155,7 +180,8 @@ async def fetch_fast_youtube():
                         "url": f"https://youtube.com/watch?v={video_id}",
                         "source": "youtube_fast",
                         "youtube_id": video_id,
-                        "created_utc": time.time()
+                        "description": "",   # no description available here
+                        "published_at": normalize_datetime(time.time())
                     })
 
             except Exception as e:

@@ -1,0 +1,920 @@
+[
+  {
+    "month": 1,
+    "day": 1,
+    "year": 2000,
+    "title": "One Piece Hits 100 Million Copies",
+    "description": "One Piece manga surpasses 100 million copies sold worldwide, becoming one of the best-selling manga series in history.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 1,
+    "day": 11,
+    "year": 2009,
+    "title": "Naruto Shippuden Anime Premiered",
+    "description": "Naruto Shippuden, the sequel to the original Naruto anime series, premiered on TV Tokyo in Japan.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 1,
+    "day": 20,
+    "year": 2023,
+    "title": "Chainsaw Man Season 1 Ended",
+    "description": "Chainsaw Man's highly anticipated first season concluded, leaving fans eagerly awaiting the next arc.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 2,
+    "day": 4,
+    "year": 1997,
+    "title": "Final Fantasy VII Released in Japan",
+    "description": "Square's landmark RPG Final Fantasy VII launched in Japan, revolutionizing the gaming industry with its cinematic storytelling.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 2,
+    "day": 7,
+    "year": 2020,
+    "title": "Parasite Wins Best Picture Oscar",
+    "description": "Bong Joon-ho's Parasite made history as the first non-English-language film to win the Academy Award for Best Picture.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 2,
+    "day": 13,
+    "year": 1998,
+    "title": "The Legend of Zelda: Ocarina of Time Announced",
+    "description": "Nintendo officially announced The Legend of Zelda: Ocarina of Time, one of the most anticipated games in history.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 2,
+    "day": 21,
+    "year": 2019,
+    "title": "Demon Slayer Manga Final Arc Began",
+    "description": "Demon Slayer: Kimetsu no Yaiba entered its final arc in Weekly Shonen Jump, building toward its iconic conclusion.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 3,
+    "day": 1,
+    "year": 1954,
+    "title": "First Godzilla Film Released",
+    "description": "Toho's original Godzilla film released in Japan, giving birth to one of cinema's most iconic monsters and the kaiju genre.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 3,
+    "day": 4,
+    "year": 1977,
+    "title": "Star Wars Filming Completed",
+    "description": "Principal photography on George Lucas's Star Wars wrapped up, setting the stage for one of cinema's greatest franchises.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 3,
+    "day": 6,
+    "year": 2015,
+    "title": "Attack on Titan Season 2 Announced",
+    "description": "A second season of the massively popular Attack on Titan anime was officially announced, sending fans into a frenzy.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 3,
+    "day": 10,
+    "year": 1994,
+    "title": "First Sonic the Hedgehog Comic Released",
+    "description": "Archie Comics published the first issue of the Sonic the Hedgehog comic series, which ran for over 290 issues.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 3,
+    "day": 11,
+    "year": 2011,
+    "title": "Dragon Ball Z Kai Premiered in US",
+    "description": "Dragon Ball Z Kai, the remastered version of Dragon Ball Z, premiered on Nicktoons in the United States.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 3,
+    "day": 15,
+    "year": 2002,
+    "title": "Spider-Man First Movie Trailer Released",
+    "description": "The first official trailer for Sam Raimi's Spider-Man film dropped, kicking off the modern superhero movie era.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 3,
+    "day": 20,
+    "year": 2015,
+    "title": "Avengers Age of Ultron World Premiere",
+    "description": "Avengers: Age of Ultron held its world premiere in London, the second massive team-up film in the MCU.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 3,
+    "day": 25,
+    "year": 1999,
+    "title": "The Matrix Released",
+    "description": "The Wachowskis' groundbreaking sci-fi film The Matrix released in theaters, forever changing action cinema and pop culture.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 1,
+    "year": 1997,
+    "title": "One Piece Manga First Chapter Published",
+    "description": "Eiichiro Oda's One Piece debuted in Weekly Shonen Jump magazine with Chapter 1: Romance Dawn, beginning the greatest adventure in manga history.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 2,
+    "year": 2008,
+    "title": "Iron Man Trailer Released",
+    "description": "The first trailer for Iron Man dropped online, launching what would become the Marvel Cinematic Universe.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 4,
+    "year": 2008,
+    "title": "Iron Man Released in Theaters",
+    "description": "Iron Man, starring Robert Downey Jr., released in theaters and launched the Marvel Cinematic Universe — one of the most successful franchises in Hollywood history.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 5,
+    "year": 2019,
+    "title": "Avengers Endgame Final Trailer",
+    "description": "The final trailer for Avengers: Endgame released, becoming one of the most watched trailers in YouTube history within 24 hours.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 6,
+    "year": 2018,
+    "title": "Avengers Infinity War World Premiere",
+    "description": "Avengers: Infinity War had its world premiere in Los Angeles, before going on to make over $2 billion at the box office.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 7,
+    "year": 2013,
+    "title": "Attack on Titan Anime Premiered",
+    "description": "Attack on Titan anime series premiered in Japan, shocking audiences worldwide with its brutal and captivating story.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 10,
+    "year": 2019,
+    "title": "Avengers Endgame Tickets Go On Sale",
+    "description": "Tickets for Avengers: Endgame went on sale and crashed multiple ticketing websites within minutes due to unprecedented demand.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 14,
+    "year": 2019,
+    "title": "Game of Thrones Final Season Premiered",
+    "description": "The eighth and final season of Game of Thrones premiered on HBO, becoming the most watched episode in the show's history.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 17,
+    "year": 2015,
+    "title": "Daredevil Season 1 Released on Netflix",
+    "description": "Marvel's Daredevil Season 1 dropped on Netflix, setting a new standard for superhero television with its dark tone and incredible action.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 19,
+    "year": 2019,
+    "title": "Avengers Endgame Released",
+    "description": "Avengers: Endgame released worldwide, becoming the highest-grossing film of all time with $2.798 billion at the box office.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 22,
+    "year": 2011,
+    "title": "Game of Thrones Premiered on HBO",
+    "description": "Game of Thrones, based on George R.R. Martin's novels, premiered on HBO and went on to become one of the most watched TV series in history.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 25,
+    "year": 2008,
+    "title": "Iron Man Released Worldwide",
+    "description": "Iron Man officially released worldwide, starring Robert Downey Jr. as Tony Stark and officially launching the Marvel Cinematic Universe.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 26,
+    "year": 2019,
+    "title": "Avengers Endgame Box Office Record",
+    "description": "Avengers: Endgame broke the all-time opening weekend box office record with $357.1 million domestically.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 1,
+    "year": 1999,
+    "title": "Pokemon Gold and Silver Announced",
+    "description": "Nintendo officially announced Pokemon Gold and Silver for the Game Boy Color, revealing the Johto region for the first time.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 2,
+    "year": 2012,
+    "title": "The Avengers Released",
+    "description": "Marvel's The Avengers assembled for the first time on the big screen, breaking box office records with $207M opening weekend. The MCU was never the same again.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 3,
+    "year": 2002,
+    "title": "Spider-Man First Film Released",
+    "description": "Sam Raimi's Spider-Man, starring Tobey Maguire, released in theaters and became the first film to earn $100M in its opening weekend.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 4,
+    "year": 1977,
+    "title": "Star Wars Day — May the 4th Be With You",
+    "description": "Star Wars Day is celebrated annually on May 4th — a play on the franchise's iconic phrase 'May the Force be with you.'",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 4,
+    "year": 1994,
+    "title": "The Lion King Trailer Released",
+    "description": "Disney's The Lion King released its first trailer, building massive anticipation for what would become one of the highest-grossing animated films ever.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 6,
+    "year": 2016,
+    "title": "Captain America Civil War Released",
+    "description": "Captain America: Civil War split the Avengers in one of the MCU's most personal and epic stories.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 10,
+    "year": 2013,
+    "title": "Iron Man 3 US Release",
+    "description": "Iron Man 3 released in the US, kicking off Phase Two of the MCU and delivering one of its most controversial twists.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 25,
+    "year": 1977,
+    "title": "Star Wars A New Hope Released",
+    "description": "George Lucas's Star Wars: A New Hope released in theaters and changed cinema forever, spawning one of the most beloved franchises in entertainment history.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 5,
+    "day": 25,
+    "year": 2018,
+    "title": "Solo A Star Wars Story Released",
+    "description": "Solo: A Star Wars Story released, exploring the origins of Han Solo in a standalone adventure.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 5,
+    "year": 1981,
+    "title": "Raiders of the Lost Ark Released",
+    "description": "Steven Spielberg and George Lucas's Raiders of the Lost Ark introduced Indiana Jones to the world, becoming one of cinema's greatest adventure films.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 9,
+    "year": 1984,
+    "title": "Ghostbusters Released",
+    "description": "Ivan Reitman's Ghostbusters released in theaters, becoming a massive cultural phenomenon and one of the most quotable films ever made.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 11,
+    "year": 1993,
+    "title": "Jurassic Park Released",
+    "description": "Steven Spielberg's Jurassic Park released, revolutionizing CGI and visual effects in cinema while becoming a massive box office hit.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 13,
+    "year": 1997,
+    "title": "First Grand Theft Auto Game Released",
+    "description": "The original Grand Theft Auto game was released for PC, introducing the open-world crime gameplay that would define a generation of gaming.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 15,
+    "year": 2013,
+    "title": "GTA 5 First Gameplay Trailer",
+    "description": "Rockstar Games released the first gameplay trailer for Grand Theft Auto V, showcasing Los Santos in stunning detail.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 18,
+    "year": 1993,
+    "title": "First Spider-Man Animated Series Premiered",
+    "description": "The Spider-Man animated series premiered on Fox Kids, introducing a generation of fans to the web-slinger.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 20,
+    "year": 1975,
+    "title": "Jaws Released",
+    "description": "Steven Spielberg's Jaws released in theaters, effectively inventing the summer blockbuster and making millions afraid to go in the water.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 21,
+    "year": 2019,
+    "title": "Toy Story 4 Released",
+    "description": "Pixar's Toy Story 4 released, continuing Woody and Buzz's story and earning over $1 billion worldwide.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 6,
+    "day": 26,
+    "year": 1997,
+    "title": "Harry Potter and the Philosopher's Stone Published",
+    "description": "J.K. Rowling's Harry Potter and the Philosopher's Stone was first published in the UK, launching one of the most beloved fantasy franchises in history.",
+    "category": "books",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 3,
+    "year": 1997,
+    "title": "Men in Black Released",
+    "description": "Barry Sonnenfeld's Men in Black, starring Will Smith and Tommy Lee Jones, released and became a massive summer blockbuster.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 4,
+    "year": 1996,
+    "title": "Independence Day Released",
+    "description": "Roland Emmerich's Independence Day released on July 4th weekend, becoming one of the biggest box office hits of 1996.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 6,
+    "year": 2016,
+    "title": "Pokemon GO Launched",
+    "description": "Pokemon GO launched for iOS and Android, becoming a global phenomenon and getting millions of people outside catching virtual Pokemon.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 8,
+    "year": 2011,
+    "title": "Harry Potter Final Film Premiered",
+    "description": "Harry Potter and the Deathly Hallows Part 2 premiered in London, marking the emotional end of the decade-long film franchise.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 12,
+    "year": 2002,
+    "title": "Dragon Ball Z First US Manga Volume Released",
+    "description": "Viz Media released the first Dragon Ball Z manga volume in the United States, introducing the series to American readers.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 14,
+    "year": 2023,
+    "title": "Oppenheimer Released",
+    "description": "Christopher Nolan's Oppenheimer released alongside Barbie (Barbenheimer), creating a unique cultural moment and earning over $950M worldwide.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 16,
+    "year": 1999,
+    "title": "The Blair Witch Project Released",
+    "description": "The Blair Witch Project released with a groundbreaking viral marketing campaign, pioneering the found-footage horror genre.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 19,
+    "year": 2023,
+    "title": "Barbie Movie Released",
+    "description": "Greta Gerwig's Barbie film released and became a cultural phenomenon, earning over $1.4 billion worldwide and becoming the highest-grossing film of 2023.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 7,
+    "day": 22,
+    "year": 2011,
+    "title": "Captain America The First Avenger Released",
+    "description": "Captain America: The First Avenger released, closing out Phase One of the MCU before the Avengers assembled.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 8,
+    "day": 1,
+    "year": 1981,
+    "title": "MTV Launched",
+    "description": "MTV launched with the words 'Ladies and gentlemen, rock and roll,' revolutionizing the music industry and pop culture forever.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 8,
+    "day": 2,
+    "year": 2013,
+    "title": "GTA 5 Cover Art Revealed",
+    "description": "Rockstar Games revealed the official cover art for Grand Theft Auto V, featuring the three protagonists Michael, Trevor, and Franklin.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 8,
+    "day": 6,
+    "year": 2022,
+    "title": "Dragon Ball Super Super Hero Released in Japan",
+    "description": "Dragon Ball Super: Super Hero released in Japanese theaters, featuring a new animation style and focusing on Gohan and Piccolo.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 8,
+    "day": 9,
+    "year": 1995,
+    "title": "Windows 95 Launched with Weezer Video",
+    "description": "Microsoft launched Windows 95 with a Weezer music video, marking a turning point in personal computing and pop culture.",
+    "category": "tech",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 8,
+    "day": 10,
+    "year": 2001,
+    "title": "Final Fantasy X Released in Japan",
+    "description": "Final Fantasy X released in Japan, introducing voice acting to the mainline series for the first time.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 8,
+    "day": 16,
+    "year": 2002,
+    "title": "One Piece Anime Hit Episode 100",
+    "description": "One Piece anime reached its 100th episode milestone, already establishing itself as one of the most popular anime series in Japan.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 8,
+    "day": 21,
+    "year": 2009,
+    "title": "Inglourious Basterds Released",
+    "description": "Quentin Tarantino's Inglourious Basterds released, featuring one of cinema's most iconic openings and Brad Pitt's memorable performance.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 4,
+    "year": 1998,
+    "title": "Google Founded",
+    "description": "Larry Page and Sergey Brin incorporated Google Inc., beginning a journey that would reshape the internet and entertainment discovery forever.",
+    "category": "tech",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 9,
+    "year": 1999,
+    "title": "Sega Dreamcast Launched in North America",
+    "description": "Sega launched the Dreamcast in North America with a massive marketing campaign, the last console Sega would ever produce.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 10,
+    "year": 2023,
+    "title": "GTA 6 Leaked Footage",
+    "description": "Massive gameplay footage from GTA 6 leaked online, becoming one of the biggest gaming news stories of the decade.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 13,
+    "year": 1999,
+    "title": "Naruto Manga Debuted in Weekly Shonen Jump",
+    "description": "Masashi Kishimoto's Naruto manga debuted in Weekly Shonen Jump, beginning one of the most beloved ninja stories ever told.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 16,
+    "year": 2022,
+    "title": "House of the Dragon Premiered",
+    "description": "Game of Thrones prequel House of the Dragon premiered on HBO, becoming the most watched HBO premiere in history with 10 million viewers.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 17,
+    "year": 2013,
+    "title": "GTA 5 Released",
+    "description": "Grand Theft Auto V launched worldwide, making $800 million on its first day and becoming one of the best-selling video games of all time.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 21,
+    "year": 2001,
+    "title": "The Lord of the Rings Fellowship Trailer",
+    "description": "The final theatrical trailer for The Lord of the Rings: The Fellowship of the Ring released, building enormous anticipation for Peter Jackson's epic trilogy.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 22,
+    "year": 1994,
+    "title": "Friends Premiered on NBC",
+    "description": "Friends premiered on NBC, launching a 10-season cultural phenomenon that remains one of the most watched TV shows in history.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 23,
+    "year": 2023,
+    "title": "GTA 6 Trailer Released",
+    "description": "Rockstar Games officially released the first GTA 6 trailer, breaking YouTube records with over 90 million views in 24 hours — the most viewed game trailer ever.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 9,
+    "day": 26,
+    "year": 2015,
+    "title": "Dragon Ball Super Premiered",
+    "description": "Dragon Ball Super premiered in Japan, continuing the Dragon Ball story after the events of Dragon Ball Z and bringing Goku back for new adventures.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 10,
+    "day": 1,
+    "year": 2021,
+    "title": "Squid Game Released on Netflix",
+    "description": "Netflix's Korean survival drama Squid Game released globally and became the platform's most watched show ever, a true cultural phenomenon.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 10,
+    "day": 3,
+    "year": 2003,
+    "title": "Fullmetal Alchemist Original Anime Premiered",
+    "description": "The original Fullmetal Alchemist anime series premiered in Japan, introducing fans to the heartbreaking story of the Elric brothers.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 10,
+    "day": 4,
+    "year": 2019,
+    "title": "Joker Film Released",
+    "description": "Todd Phillips' Joker starring Joaquin Phoenix released and became the first R-rated film to cross $1 billion at the box office.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 10,
+    "day": 5,
+    "year": 1962,
+    "title": "First James Bond Film Dr No Released",
+    "description": "Dr. No, the first James Bond film starring Sean Connery, released in UK cinemas, launching one of cinema's greatest franchises.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 10,
+    "day": 15,
+    "year": 2021,
+    "title": "Demon Slayer Mugen Train Broke Box Office Records",
+    "description": "Demon Slayer: Mugen Train became the highest-grossing anime film ever, surpassing Spirited Away with over $400 million worldwide.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 10,
+    "day": 20,
+    "year": 2023,
+    "title": "One Piece Live Action Season 1 Renewed",
+    "description": "Netflix officially renewed the One Piece live action series for a second season, following its massive global success.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 10,
+    "day": 25,
+    "year": 2002,
+    "title": "Naruto Anime Premiered in Japan",
+    "description": "The Naruto anime series premiered on TV Tokyo, beginning one of the longest-running and most beloved anime journeys ever.",
+    "category": "anime",
+    "hashtags": "#Anime #AnimeHistory #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 1,
+    "year": 1999,
+    "title": "Pokemon Gold and Silver Released in Japan",
+    "description": "Pokemon Gold and Silver released in Japan, introducing the Johto region and 100 new Pokemon to trainers worldwide.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 4,
+    "year": 2008,
+    "title": "Gears of War 2 Released",
+    "description": "Gears of War 2 released exclusively on Xbox 360, becoming one of the biggest releases of the year with record-breaking sales.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 6,
+    "year": 2018,
+    "title": "Red Dead Redemption 2 Released",
+    "description": "Rockstar's Red Dead Redemption 2 released and became one of the most critically acclaimed games of all time, praised for its storytelling and world-building.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 7,
+    "year": 2007,
+    "title": "Call of Duty Modern Warfare Released",
+    "description": "Call of Duty 4: Modern Warfare released and revolutionized online multiplayer gaming, becoming a cultural phenomenon.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 12,
+    "year": 2019,
+    "title": "Disney Plus Launched",
+    "description": "Disney+ launched globally with a massive library including Marvel, Star Wars, Pixar, and Disney content, signing up 10 million subscribers on day one.",
+    "category": "streaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 12,
+    "year": 2019,
+    "title": "The Mandalorian Premiered",
+    "description": "The Mandalorian, the first live-action Star Wars series, premiered on Disney+ and introduced Baby Yoda (Grogu) to the world.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 14,
+    "year": 2017,
+    "title": "Justice League Released",
+    "description": "Justice League released in theaters, assembling DC's greatest heroes for the first time on the big screen.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 15,
+    "year": 2001,
+    "title": "Xbox and Halo Combat Evolved Launched",
+    "description": "Microsoft launched the original Xbox console alongside Halo: Combat Evolved, entering the console gaming market with a blockbuster title.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 15,
+    "year": 2013,
+    "title": "PlayStation 4 Launched in North America",
+    "description": "Sony launched the PlayStation 4 in North America, selling over 1 million units on its first day.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 17,
+    "year": 2023,
+    "title": "Wish Released by Disney",
+    "description": "Disney's Wish released, celebrating the studio's 100th anniversary with a film paying homage to classic Disney magic.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 18,
+    "year": 2011,
+    "title": "The Elder Scrolls V Skyrim Released",
+    "description": "Bethesda's The Elder Scrolls V: Skyrim released on 11/11/11 (November 11) and became one of the most played games in history, available on seemingly every platform imaginable.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 11,
+    "day": 22,
+    "year": 2013,
+    "title": "Xbox One Launched",
+    "description": "Microsoft launched the Xbox One, the next generation console that would compete with Sony's PlayStation 4 throughout the eighth console generation.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 1,
+    "year": 2023,
+    "title": "GTA 6 Trailer Announcement",
+    "description": "Rockstar Games announced that the first GTA 6 trailer would drop on December 5, sending the internet into a complete frenzy.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 5,
+    "year": 2023,
+    "title": "GTA 6 Official Trailer Released",
+    "description": "Rockstar Games released the first official GTA 6 trailer, confirming Vice City, a female protagonist named Lucia, and becoming the most viewed gaming trailer in history with 93 million views in 24 hours.",
+    "category": "gaming",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 10,
+    "year": 2021,
+    "title": "Spider-Man No Way Home Released",
+    "description": "Spider-Man: No Way Home released and became the sixth highest-grossing film ever with $1.9 billion, uniting three generations of Spider-Man on screen.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 14,
+    "year": 2001,
+    "title": "Lord of the Rings Fellowship of the Ring Released",
+    "description": "Peter Jackson's The Lord of the Rings: The Fellowship of the Ring released worldwide, beginning one of cinema's greatest trilogies.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 16,
+    "year": 2015,
+    "title": "Star Wars The Force Awakens Released",
+    "description": "Star Wars: The Force Awakens released after a decade-long absence, breaking the opening weekend record with $248M and reuniting fans with Han, Leia, and Luke.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 17,
+    "year": 1989,
+    "title": "The Simpsons Premiered",
+    "description": "The Simpsons premiered on Fox, going on to become the longest-running animated series and primetime scripted TV series in history.",
+    "category": "tv",
+    "hashtags": "#Entertainment #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 18,
+    "year": 2009,
+    "title": "Avatar Released by James Cameron",
+    "description": "James Cameron's Avatar released and became the highest-grossing film in history at the time with $2.9 billion, revolutionizing 3D cinema.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 19,
+    "year": 1997,
+    "title": "Titanic Released",
+    "description": "James Cameron's Titanic released and became the first film to gross $1 billion worldwide, winning 11 Academy Awards including Best Picture.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 20,
+    "year": 2019,
+    "title": "Star Wars Rise of Skywalker Released",
+    "description": "Star Wars: The Rise of Skywalker released as the conclusion to the Skywalker Saga, closing a story that began over 40 years earlier.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 12,
+    "day": 25,
+    "year": 2021,
+    "title": "Spider-Man No Way Home Crosses 1 Billion",
+    "description": "Spider-Man: No Way Home crossed the $1 billion mark at the global box office, becoming the fastest Marvel film to reach the milestone.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  },
+  {
+    "month": 4,
+    "day": 19,
+    "year": 2016,
+    "title": "Rogue One A Star Wars Story Released",
+    "description": "Rogue One: A Star Wars Story released as the first standalone Star Wars film, exploring the mission to steal the Death Star plans.",
+    "category": "movies",
+    "hashtags": "#Movie #Hollywood #OnThisDay"
+  }
+]

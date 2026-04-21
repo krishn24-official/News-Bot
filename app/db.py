@@ -2,6 +2,7 @@ import os
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import DuplicateKeyError
+from datetime import datetime
 
 load_dotenv()
 
@@ -17,6 +18,7 @@ client = AsyncIOMotorClient(
 
 db = client.newsdb
 collection = db.articles
+tweets_collection = db.tweets      # ← new collection for Make.com
 
 
 # 🔥 Clean duplicate URLs before creating index
@@ -39,10 +41,7 @@ async def clean_duplicate_urls():
 
     async for doc in duplicates:
         ids = doc["ids"]
-
-        # keep first document
-        ids.pop(0)
-
+        ids.pop(0)  # keep first document
         await collection.delete_many({"_id": {"$in": ids}})
 
     print("🧹 Duplicate URLs cleaned")
@@ -54,11 +53,9 @@ async def create_indexes():
 
         indexes = await collection.index_information()
 
-        # Clean duplicates once before creating unique index
         if "url_1" not in indexes:
             await clean_duplicate_urls()
 
-        # Reddit index
         if "reddit_id_1" not in indexes:
             await collection.create_index(
                 "reddit_id",
@@ -66,7 +63,6 @@ async def create_indexes():
                 partialFilterExpression={"reddit_id": {"$exists": True}}
             )
 
-        # YouTube index
         if "youtube_id_1" not in indexes:
             await collection.create_index(
                 "youtube_id",
@@ -74,9 +70,15 @@ async def create_indexes():
                 partialFilterExpression={"youtube_id": {"$exists": True}}
             )
 
-        # URL index
         if "url_1" not in indexes:
             await collection.create_index("url", unique=True)
+
+        # Index for Make.com to query pending tweets efficiently
+        tweet_indexes = await tweets_collection.index_information()
+        if "status_1" not in tweet_indexes:
+            await tweets_collection.create_index("status")
+        if "created_at_1" not in tweet_indexes:
+            await tweets_collection.create_index("created_at")
 
         print("✅ DB indexes ready")
 
@@ -84,24 +86,29 @@ async def create_indexes():
         print("❌ Index creation error:", e)
 
 
-# 🔥 Save news (skip duplicates)
+# 🔥 Save news article (skip duplicates)
 async def save_news(article):
     try:
 
-        # Normalize URL
-        if "youtube.com/watch" in article["url"]:
-            article["url"] = article["url"].split("&")[0]
-        else:
-            article["url"] = article["url"].split("?")[0]
+        url = article.get("url", "").strip()
+        title = article.get("title", "<untitled>")
+        if not url:
+            print("⚠️ No URL found, skipping article:", title)
+            return False
 
-        existing = await collection.find_one({"url": article["url"]})
+        if "youtube.com/watch" in url:
+            url = url.split("&")[0]
+        else:
+            url = url.split("?")[0]
+
+        article["url"] = url
+        existing = await collection.find_one({"url": url})
 
         if existing:
-            print("⚠️ Duplicate skipped:", article["title"])
+            print("⚠️ Duplicate skipped:", title)
             return False
 
         await collection.insert_one(article)
-
         print("✅ Saved:", article["title"])
         return True
 
@@ -114,13 +121,90 @@ async def save_news(article):
         return False
 
 
+# 🔥 Save generated tweet to 'tweets' collection
+# Make.com watches this collection for status = "pending"
+# and updates to status = "posted" after tweeting
+async def save_tweet(tweet_doc: dict) -> bool:
+    try:
+        await tweets_collection.insert_one(tweet_doc)
+        print("🐦 Tweet queued:", tweet_doc.get("title", "")[:60])
+        return True
+
+    except Exception as e:
+        print("❌ Tweet save error:", e)
+        return False
+
+
+# 🔥 Get all pending tweets (used by Make.com / n8n / manual check)
+async def get_pending_tweets():
+    tweets = []
+    async for tweet in tweets_collection.find({"status": "pending"}).sort("created_at", 1):
+        tweet["_id"] = str(tweet["_id"])
+        tweets.append(tweet)
+    return tweets
+
+
+# 🔥 Mark a tweet as posted (called by Make.com webhook or manual script)
+async def mark_tweet_posted(tweet_id: str):
+    from bson import ObjectId
+    await tweets_collection.update_one(
+        {"_id": ObjectId(tweet_id)},
+        {"$set": {"status": "posted"}}
+    )
+
+
 # 🔥 Get all stored news
 async def get_all_news():
-
     news_list = []
-
     async for article in collection.find().sort("_id", -1):
         article["_id"] = str(article["_id"])
         news_list.append(article)
-
     return news_list
+
+
+# ── Birthday dedup ─────────────────────────────────────────────────────────────
+
+async def was_birthday_posted(name: str, month: int, day: int) -> bool:
+    """Returns True if we already posted this person's birthday this year."""
+    year = datetime.now().year
+    existing = await db.birthdays.find_one({
+        "name": name, "month": month, "day": day, "year": year
+    })
+    return existing is not None
+
+
+async def mark_birthday_posted(name: str, month: int, day: int):
+    """Saves a record so we don't repost the same birthday."""
+    from datetime import datetime
+    year = datetime.now().year
+    await db.birthdays.insert_one({
+        "name": name, "month": month, "day": day,
+        "year": year, "posted_at": datetime.now()
+    })
+
+
+# ── On This Day dedup ──────────────────────────────────────────────────────────
+
+async def was_event_posted(title: str, event_year: int) -> bool:
+    """Returns True if this anniversary event was already posted today."""
+    today = datetime.now()
+    existing = await db.events_posted.find_one({
+        "title":      title,
+        "event_year": event_year,
+        "posted_day": today.day,
+        "posted_month": today.month,
+        "posted_year":  today.year,
+    })
+    return existing is not None
+
+
+async def mark_event_posted(title: str, event_year: int):
+    today = datetime.now()
+    await db.events_posted.insert_one({
+        "title":        title,
+        "event_year":   event_year,
+        "posted_day":   today.day,
+        "posted_month": today.month,
+        "posted_year":  today.year,
+        "posted_at":    today,
+    })
