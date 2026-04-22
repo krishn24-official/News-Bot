@@ -107,7 +107,8 @@ async def fetch_character_birthdays(month=None, day=None):
     characters = []
 
     try:
-        for char in data["data"]["Page"]["characters"]:
+        page = data.get("data", {}).get("Page", {})
+        for char in page.get("characters", []):
             series = ""
             if char["media"]["nodes"]:
                 node = char["media"]["nodes"][0]
@@ -223,4 +224,4 @@ async def fetch_all_birthdays(month=None, day=None):
 
     print(f"🎯 Total birthdays: {len(combined)}")
 
-    return combined[:5]
+    return combined

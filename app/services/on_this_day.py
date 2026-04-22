@@ -6,8 +6,10 @@ from datetime import datetime
 from app.services.notifier import send_telegram_message
 
 
-DATA_PATH   = os.path.join(os.path.dirname(__file__), "../../data/on_this_day.json")
-TRACK_PATH  = os.path.join(os.path.dirname(__file__), "../../data/.posted_events.json")
+# ── PATH SETUP (FIXED) ──────────────────────────────────
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../data"))
+DATA_PATH = os.path.join(BASE_DIR, "on_this_day.json")
+TRACK_PATH = os.path.join(BASE_DIR, ".posted_events.json")
 
 
 # ── LOAD EVENTS ─────────────────────────────────────────
@@ -27,23 +29,26 @@ def load_posted():
 
     try:
         with open(TRACK_PATH, "r", encoding="utf-8") as f:
-            return set(json.load(f))
-    except:
+            data = json.load(f)
+            return set(data)
+    except Exception as e:
+        print("⚠️ Failed to load tracking file:", e)
         return set()
 
 
 def save_posted(data):
     try:
+        os.makedirs(BASE_DIR, exist_ok=True)
         with open(TRACK_PATH, "w", encoding="utf-8") as f:
             json.dump(list(data), f)
     except Exception as e:
         print("❌ Failed to save tracking:", e)
 
 
+# ── EVENT ID (FIXED — NO DUPLICATES) ────────────────────
 def get_event_id(event):
-    """Unique ID per day (allows repost next year)"""
-    today = datetime.now().strftime("%Y-%m-%d")
-    return f"{event.get('title','')}_{event.get('year','')}_{today}"
+    current_year = datetime.now().year
+    return f"{event.get('title','')}_{event.get('year','')}_{current_year}"
 
 
 # ── CAPTION ────────────────────────────────────────────
@@ -68,8 +73,8 @@ def strip_urls(text):
 
 def build_caption(event, hashtags):
     title = strip_urls(event.get("title"))
-    desc  = strip_urls(event.get("description", ""))
-    year  = event.get("year")
+    desc = strip_urls(event.get("description", ""))
+    year = event.get("year")
 
     if not title:
         return None
@@ -83,9 +88,9 @@ def build_caption(event, hashtags):
 # ── MAIN PIPELINE ──────────────────────────────────────
 async def run_on_this_day_pipeline(month=None, day=None):
 
-    now   = datetime.now()
+    now = datetime.now()
     month = month or now.month
-    day   = day or now.day
+    day = day or now.day
 
     print(f"\n📅 Running On This Day Pipeline for {month}/{day}...")
 
@@ -102,7 +107,9 @@ async def run_on_this_day_pipeline(month=None, day=None):
 
     posted = load_posted()
 
-    milestone_years = {1,2,3,5,10,15,20,25,30,40,50}
+    print("📌 Loaded posted IDs:", posted)
+
+    milestone_years = {1, 2, 3, 5, 10, 15, 20, 25, 30, 40, 50}
     current_year = datetime.now().year
 
     milestone_events = [
@@ -131,9 +138,11 @@ async def run_on_this_day_pipeline(month=None, day=None):
 
         event_id = get_event_id(event)
 
+        print("🔎 Checking event:", event_id)
+
         # 🔥 DUPLICATE CHECK
         if event_id in posted:
-            print(f"⏭ Already posted today: {title}")
+            print(f"⏭ Already posted: {title}")
             continue
 
         print(f"\n── {title} ({event.get('year')})")
@@ -150,12 +159,14 @@ async def run_on_this_day_pipeline(month=None, day=None):
 
         send_success = await send_telegram_message(caption)
         if not send_success:
-            print(f"❌ Failed to send On This Day event: {title}")
+            print(f"❌ Failed to send event: {title}")
             continue
 
         # ✅ Save posted event
         posted.add(event_id)
         save_posted(posted)
+
+        print("💾 Saved ID:", event_id)
 
         sent += 1
 
