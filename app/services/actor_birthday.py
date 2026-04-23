@@ -10,7 +10,8 @@ import os
 from datetime import datetime
 
 
-TMDB_API_KEY  = os.getenv("TMDB_API_KEY")
+# TMDB_API_KEY  = os.getenv("TMDB_API_KEY")
+from app.config import TMDB_API_KEY
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 TMDB_IMG_URL  = "https://image.tmdb.org/t/p/w500"
 
@@ -71,7 +72,7 @@ async def get_actor_details(actor_id: int) -> dict | None:
             r.raise_for_status()
             return r.json()
     except Exception as e:
-        print(f"❌ TMDb error for {actor_id}: {e}")
+        print(f"❌ TMDb error for {actor_id}: {str(e) or type(e).__name__}")
         return None
 
 

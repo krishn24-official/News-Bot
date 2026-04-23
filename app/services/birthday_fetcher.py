@@ -20,7 +20,7 @@ async def fetch_anilist_image(anilist_id):
     }
     """
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30) as client:
             r = await client.post(
                 ANILIST_URL,
                 json={"query": query, "variables": {"id": anilist_id}},
@@ -96,36 +96,60 @@ async def fetch_character_birthdays(month=None, day=None):
     month = month or now.month
     day = day or now.day
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=30) as client:
         res = await client.post(
             ANILIST_URL,
             json={"query": CHARACTER_QUERY, "variables": {"birthday": _birthday_str(month, day)}},
             headers=HEADERS_ANILIST
         )
-        data = res.json()
+        try:
+            data = res.json()
+        except:
+            data = None
 
     characters = []
 
     try:
-        page = data.get("data", {}).get("Page", {})
+        if not data or not isinstance(data, dict):
+            print("⚠️ AniList API returned invalid data")
+            return characters
+            
+        page = (data.get("data") or {}).get("Page") or {}
         for char in page.get("characters", []):
+            if not char or not isinstance(char, dict):
+                continue
+                
             series = ""
-            if char["media"]["nodes"]:
-                node = char["media"]["nodes"][0]
-                series = node["title"]["english"] or node["title"]["romaji"] or ""
+            media_data = char.get("media", {})
+            if media_data and isinstance(media_data, dict):
+                media_nodes = media_data.get("nodes", [])
+                if media_nodes and isinstance(media_nodes, list) and len(media_nodes) > 0:
+                    node = media_nodes[0]
+                    if node and isinstance(node, dict):
+                        title_data = node.get("title", {})
+                        if title_data:
+                            series = title_data.get("english") or title_data.get("romaji") or ""
 
-            characters.append({
-                "type": "character",
-                "name": char["name"]["full"],
-                "image_url": char["image"]["large"],
-                "series": series,
-                "favourites": char.get("favourites", 0),
-                "birth_month": char["dateOfBirth"]["month"],
-                "birth_day": char["dateOfBirth"]["day"],
-                "source": "anilist"
-            })
+            char_name = char.get("name", {}).get("full", "") if char.get("name") else ""
+            char_image = char.get("image", {}).get("large", "") if char.get("image") else ""
+            char_month = char.get("dateOfBirth", {}).get("month") if char.get("dateOfBirth") else None
+            char_day = char.get("dateOfBirth", {}).get("day") if char.get("dateOfBirth") else None
+
+            if char_name and char_month and char_day:
+                characters.append({
+                    "type": "character",
+                    "name": char_name,
+                    "image_url": char_image,
+                    "series": series,
+                    "favourites": char.get("favourites", 0),
+                    "birth_month": char_month,
+                    "birth_day": char_day,
+                    "source": "anilist"
+                })
     except Exception as e:
         print("⚠️ Character parse error:", e)
+        import traceback
+        traceback.print_exc()
 
     print(f"🎂 AniList characters: {len(characters)}")
     return characters
@@ -133,9 +157,9 @@ async def fetch_character_birthdays(month=None, day=None):
 
 # ── STAFF (VOICE ACTORS) ────────────────────────────────
 STAFF_QUERY = """
-query ($birthday: String) {
+query {
   Page(page: 1, perPage: 10) {
-    staff(birthday: $birthday) {
+    staff(isBirthday: true) {
       name { full native }
       image { large }
       favourites
@@ -160,53 +184,90 @@ async def fetch_staff_birthdays(month=None, day=None):
     month = month or now.month
     day = day or now.day
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=30) as client:
         res = await client.post(
             ANILIST_URL,
-            json={"query": STAFF_QUERY, "variables": {"birthday": _birthday_str(month, day)}},
+            json={"query": STAFF_QUERY},
             headers=HEADERS_ANILIST
         )
-        data = res.json()
+        try:
+            data = res.json()
+        except:
+            data = None
 
     staff_list = []
 
     try:
-        for person in data["data"]["Page"]["staff"]:
+        if not data or not isinstance(data, dict):
+            print("⚠️ AniList API returned invalid data")
+            return staff_list
+            
+        # Handle API errors
+        if "errors" in data:
+            print("⚠️ AniList API error:", data.get("errors"))
+            return staff_list
+            
+        page = (data.get("data") or {}).get("Page") or {}
+
+        for person in page.get("staff", []):
+            if not person or not isinstance(person, dict):
+                continue
+                
+            # Filter by requested date (since API only supports isBirthday: true for today)
+            person_month = person.get("dateOfBirth", {}).get("month") if person.get("dateOfBirth") else None
+            person_day = person.get("dateOfBirth", {}).get("day") if person.get("dateOfBirth") else None
+            
+            if person_month != month or person_day != day:
+                continue
+                
             known_for = []
             grid_images = []
 
-            for char in person["characters"]["nodes"][:6]:
-                cname = char["name"]["full"]
-                cimg = char["image"]["large"]
+            characters = person.get("characters") or {}
+            if characters and isinstance(characters, dict):
+                for char in characters.get("nodes", [])[:6]:
+                    if not char or not isinstance(char, dict):
+                        continue
+                    cname = char.get("name", {}).get("full", "") if char.get("name") else ""
+                    cimg  = char.get("image", {}).get("large", "") if char.get("image") else ""
 
-                series = ""
-                if char["media"]["nodes"]:
-                    series = char["media"]["nodes"][0]["title"]["english"] or ""
+                    series = ""
+                    media_nodes = char.get("media", {}).get("nodes", []) if char.get("media") else []
+                    if media_nodes:
+                        node = media_nodes[0]
+                        if node and isinstance(node, dict):
+                            title_dict = node.get("title") or {}
+                            series = title_dict.get("english") or ""
 
-                known_for.append(f"{cname} - {series}" if series else cname)
+                    if cname:
+                        known_for.append(f"{cname} - {series}" if series else cname)
 
-                if cimg:
-                    grid_images.append(cimg)
+                    if cimg:
+                        grid_images.append(cimg)
 
+            person_name = person.get("name", {}).get("full", "") if person.get("name") else ""
+            person_image = person.get("image", {}).get("large", "") if person.get("image") else ""
+            
             staff_list.append({
                 "type": "staff",
-                "name": person["name"]["full"],
-                "image_url": person["image"]["large"],
+                "name": person_name,
+                "image_url": person_image,
                 "occupations": person.get("primaryOccupations", ["Voice Actor"]),
                 "known_for": known_for,
                 "grid_images": grid_images,
                 "favourites": person.get("favourites", 0),
-                "birth_month": person["dateOfBirth"]["month"],
-                "birth_day": person["dateOfBirth"]["day"],
+                "birth_month": person_month,
+                "birth_day": person_day,
                 "source": "anilist"
             })
 
     except Exception as e:
         print("⚠️ Staff parse error:", e)
+        import traceback
+        traceback.print_exc()
 
     print(f"🎂 Voice actors: {len(staff_list)}")
     return staff_list
-
 
 # ── FINAL MERGE (FIXED) ────────────────────────────────
 async def fetch_all_birthdays(month=None, day=None):
@@ -214,9 +275,15 @@ async def fetch_all_birthdays(month=None, day=None):
     month = month or now.month
     day = day or now.day
 
-    anilist_chars = await fetch_character_birthdays(month, day)
+    # DISABLED: AniList API calls
+    # anilist_chars = await fetch_character_birthdays(month, day)
+    anilist_chars = []
+    
     local_chars   = await load_local_birthdays(month, day)
-    staff         = await fetch_staff_birthdays(month, day)
+    
+    # DISABLED: AniList API calls
+    # staff         = await fetch_staff_birthdays(month, day)
+    staff = []
 
     combined = anilist_chars + local_chars + staff
 
