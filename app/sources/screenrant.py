@@ -18,7 +18,7 @@ async def fetch_screenrant_news():
 
     articles = []
     current_time = time.time()
-    last_48_hours = 48 * 60 * 60
+    last_24_hours = 24 * 60 * 60
 
     for entry in feed.entries:
 
@@ -26,7 +26,7 @@ async def fetch_screenrant_news():
         if not published_at:
             continue
 
-        if (time.time() - published_at.timestamp()) <= last_48_hours:
+        if (time.time() - published_at.timestamp()) <= last_24_hours:
             description = ""
             if hasattr(entry, "summary"):
                 description = clean_description(entry.summary)

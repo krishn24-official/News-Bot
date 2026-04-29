@@ -30,7 +30,7 @@ import asyncio
 # ✅ FIXED: moved outside function
 def filter_recent_articles(articles):
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(hours=48)
+    cutoff = now - timedelta(hours=24)
 
     fresh = []
 
@@ -49,7 +49,7 @@ def filter_recent_articles(articles):
         if published >= cutoff:
             fresh.append(article)
 
-    print(f"🕒 Articles within 48h: {len(fresh)}")
+    print(f"🕒 Articles within 24h: {len(fresh)}")
     return fresh
 
 
@@ -86,7 +86,7 @@ async def run_pipeline():
 
     print("📰 Total Articles:", len(all_articles))
 
-    # ✅ APPLY 48h FILTER FIRST
+    # ✅ APPLY 24h FILTER FIRST
     fresh_articles = filter_recent_articles(all_articles)
 
     # ✅ THEN keyword filter

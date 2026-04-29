@@ -113,7 +113,7 @@ async def fetch_youtube_news():
     articles = []
 
     current_time = time.time()
-    last_48_hours = 48 * 60 * 60
+    last_24_hours = 24 * 60 * 60
 
     for name, channel_id in CHANNELS.items():
 
@@ -129,7 +129,7 @@ async def fetch_youtube_news():
                 if not published_at:
                     continue
 
-                if (time.time() - published_at.timestamp()) <= last_48_hours:
+                if (time.time() - published_at.timestamp()) <= last_24_hours:
                     title = entry.title.lower()
                     if any(k in title for k in KEYWORDS):
                         video_id = entry.yt_videoid
