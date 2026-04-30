@@ -62,3 +62,7 @@ async def birthdays_on_date(month: int, day: int):
 @app.get("/news")
 async def get_news():
     return await get_all_news()
+
+@app.get("/ping")
+async def ping():
+    return {"status": "alive"}
