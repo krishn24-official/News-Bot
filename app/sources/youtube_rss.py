@@ -14,6 +14,8 @@ CHANNELS = {
     "PlayStation": "UC-2Y8dQb0S6DtpxNgAKoJKA",
     "Xbox": "UCjBp_7RuDBUYbd1LegWEJ8g",
     "Nintendo": "UCg0m_Ah8P_MQbnn77-vYnYw",
+    "Eurogamer": "UCciKycgzURdymx-GRSY2_dA",
+    "PC Gamer": "UCgaPRP68bbyHnfkPhWWBrNw",
 
     # 🎮 Game Publishers
     "Bandai Namco": "UC_ntXHv-XdKCD7CPynVvkEw",
@@ -29,6 +31,9 @@ CHANNELS = {
     "VIZ Media": "UCVvjszLZJ2vKxN3s0f1g7UQ",
     "Aniplex USA": "UC14Fh2jFz5dC2b4VZ9K3gHg",
     "Toei Animation": "UC6G0dK1qV3sG8kF8n3p2bFg",
+    "Funimation": "UCsoVJBHODdESD_CZobHW5Yw",
+    "Sentai Filmworks": "UC2FwiPk6BYIpnBzN20lEhYA",
+    "Adult Swim Anime": "UCEfC5AEyIrblYt3oj_WSIxg",
 
     # 🎥 Anime Streaming
     "Crunchyroll": "UCJ2iMLyk8wOON6E4Wg8G6hQ",
@@ -45,6 +50,7 @@ CHANNELS = {
 
     # 🎬 Movie Studios
     "Marvel": "UCvC4D8onUfXzvjTOM-dBfEA",
+    "DC": "UCb5dKvci-z2VYkfZOIXx6qQ",
     "Warner Bros": "UCjmJDM5pRKbUlVIzDYYWb6g",
     "Sony Pictures": "UCz97F7dMxBNOfGYu3rx8aCw",
     "Universal Pictures": "UCq0OueAsdxH6b8nyAspwViw",
@@ -58,6 +64,9 @@ CHANNELS = {
     "JoBlo Movie Trailers": "UCwBVegPrhU9oC8kV6y0l7pQ",
     "FilmSelect Trailer": "UCk5qv4hC3V9d8m1V9VY6r7Q",
     "Movie Coverage": "UCnKZgXf6b2t7y9bKX4gVY2Q",
+    "Screen Junkies": "UCOpcACMWblDls9Z6GERVi1A",
+    "Movieclips Trailers": "UCnCpbc39mWAhYkg1PP3pnug",
+    "Fandango Movieclips": "UCXzo_mCLOMI0LpUBdXxapVw",
 
     # 🇮🇳 Indian Studios
     "T-Series": "UCq-Fj5jknLsUf-MWSy4_brA",
