@@ -23,17 +23,31 @@ async def startup_event():
         # 1️⃣ Create DB indexes
         await create_indexes()
 
-        # 2️⃣ Run news pipeline immediately on startup
-        await run_pipeline()
+        import asyncio
+        
+        async def delayed_startup_tasks():
+            # Yield control to the event loop so Uvicorn can finish booting and bind to the port
+            await asyncio.sleep(3)
+            try:
+                await run_pipeline()
+            except Exception as e:
+                print(f"Pipeline error: {repr(e)}")
+            
+            try:
+                await run_birthday_pipeline()
+            except Exception as e:
+                print(f"Birthday pipeline error: {repr(e)}")
 
-        # 3️⃣ Run birthday pipeline immediately on startup
-        await run_birthday_pipeline()
+        # 2️⃣ & 3️⃣ Run initial pipelines in the background after a short delay
+        asyncio.create_task(delayed_startup_tasks())
 
         # 4️⃣ Start scheduler for future runs
         start_scheduler(run_pipeline, run_birthday_pipeline)
 
     except Exception as e:
-        print(f"❌ Error during startup: {e}")
+        import traceback
+        traceback.print_exc()
+        print(f"Error during startup: {repr(e)}")
 
 
 # ── Manual endpoints ───────────────────────────────────────────────────────────

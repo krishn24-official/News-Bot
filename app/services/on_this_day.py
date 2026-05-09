@@ -4,12 +4,12 @@ import re
 from datetime import datetime
 
 from app.services.notifier import send_telegram_message
+from app.db import was_event_posted, mark_event_posted
 
 
 # ── PATH SETUP (FIXED) ──────────────────────────────────
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../data"))
 DATA_PATH = os.path.join(BASE_DIR, "on_this_day.json")
-TRACK_PATH = os.path.join(BASE_DIR, ".posted_events.json")
 
 
 # ── LOAD EVENTS ─────────────────────────────────────────
@@ -22,33 +22,7 @@ def load_events():
         return []
 
 
-# ── DUPLICATE TRACKING ─────────────────────────────────
-def load_posted():
-    if not os.path.exists(TRACK_PATH):
-        return set()
 
-    try:
-        with open(TRACK_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return set(data)
-    except Exception as e:
-        print("⚠️ Failed to load tracking file:", e)
-        return set()
-
-
-def save_posted(data):
-    try:
-        os.makedirs(BASE_DIR, exist_ok=True)
-        with open(TRACK_PATH, "w", encoding="utf-8") as f:
-            json.dump(list(data), f)
-    except Exception as e:
-        print("❌ Failed to save tracking:", e)
-
-
-# ── EVENT ID (FIXED — NO DUPLICATES) ────────────────────
-def get_event_id(event):
-    current_year = datetime.now().year
-    return f"{event.get('title','')}_{event.get('year','')}_{current_year}"
 
 
 # ── CAPTION ────────────────────────────────────────────
@@ -105,10 +79,6 @@ async def run_on_this_day_pipeline(month=None, day=None):
         print("📭 No events today")
         return
 
-    posted = load_posted()
-
-    print("📌 Loaded posted IDs:", posted)
-
     milestone_years = {1, 2, 3, 5, 10, 15, 20, 25, 30, 40, 50}
     current_year = datetime.now().year
 
@@ -136,12 +106,10 @@ async def run_on_this_day_pipeline(month=None, day=None):
         if not title:
             continue
 
-        event_id = get_event_id(event)
-
-        print("🔎 Checking event:", event_id)
+        print("🔎 Checking event:", title)
 
         # 🔥 DUPLICATE CHECK
-        if event_id in posted:
+        if await was_event_posted(title, event.get("year", 0)):
             print(f"⏭ Already posted: {title}")
             continue
 
@@ -163,10 +131,9 @@ async def run_on_this_day_pipeline(month=None, day=None):
             continue
 
         # ✅ Save posted event
-        posted.add(event_id)
-        save_posted(posted)
+        await mark_event_posted(title, event.get("year", 0))
 
-        print("💾 Saved ID:", event_id)
+        print("💾 Saved event in DB:", title)
 
         sent += 1
 
