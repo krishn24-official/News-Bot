@@ -7,7 +7,7 @@ Fetches articles → filters → generates AI tweet → sends to Telegram.
 from app.sources.youtube_rss         import fetch_youtube_news
 from app.sources.animecorner         import fetch_animecorner_news
 from app.sources.animenewsnetwork    import fetch_ann_news
-from app.sources.screenrant          import fetch_screenrant_news
+# from app.sources.screenrant          import fetch_screenrant_news
 from app.sources.crunchyroll         import fetch_crunchyroll_news
 from app.sources.mal_news            import fetch_mal_news
 from app.sources.boxoffice           import fetch_boxoffice_news
@@ -17,7 +17,7 @@ from app.sources.imdb_news           import fetch_imdb_news
 from app.sources.studio_press        import fetch_studio_press
 
 from app.services.keyword_filter     import filter_news
-from app.services.ai_service         import generate_tweet
+from app.services.ai_service         import generate_tweet, categorize_news
 from app.services.hashtag_service    import generate_hashtags
 from app.services.notifier           import send_telegram
 from app.db                          import save_news
@@ -61,7 +61,7 @@ async def run_pipeline():
     youtube_articles     = await fetch_youtube_news()
     animecorner_articles = await fetch_animecorner_news()
     ann_articles         = await fetch_ann_news()
-    screenrant_articles  = await fetch_screenrant_news()
+    # screenrant_articles  = await fetch_screenrant_news()
     crunchyroll_articles = await fetch_crunchyroll_news()
     mal_articles         = await fetch_mal_news()
     boxoffice_articles   = await fetch_boxoffice_news()
@@ -74,7 +74,7 @@ async def run_pipeline():
         youtube_articles
         + animecorner_articles
         + ann_articles
-        + screenrant_articles
+        # + screenrant_articles
         + crunchyroll_articles
         + mal_articles
         + boxoffice_articles
@@ -130,6 +130,10 @@ async def run_pipeline():
         print("\n==============================")
         print("Processing:", title)
         print("URL:", url)
+
+        category = await categorize_news(title, description)
+        article["category"] = category
+        print(f"🏷️ Category: {category}")
 
         saved = await save_news(article)
         if not saved:

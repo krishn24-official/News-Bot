@@ -38,6 +38,37 @@ async def _groq_chat(system_prompt: str, user_prompt: str, max_tokens: int = 200
         return ""
 
 
+async def categorize_news(title: str, description: str = "") -> str:
+    """
+    Categorizes the news into one of the specific fields.
+    Categories: Movies, TV Shows, Anime, Manga, Games, Other
+    """
+    system_prompt = (
+        "You are an entertainment news classifier. "
+        "Read the provided title and description, and classify it into EXACTLY ONE of the following categories: "
+        "Movies, TV Shows, Anime, Manga, Games, Other. "
+        "Return ONLY the exact category name as a single string, with no additional text or punctuation. "
+        "If it is a video game, output 'Games'. If it is an anime series or movie, output 'Anime'. "
+        "If it is a live-action film, output 'Movies'. If it is a live-action series, output 'TV Shows'. "
+        "If it is a manga comic, output 'Manga'."
+    )
+    
+    user_prompt = f"Title: {title}\nDescription: {description[:300]}\n\nCategory:"
+    
+    category = await _groq_chat(system_prompt, user_prompt, max_tokens=10)
+    
+    # Clean up response
+    valid_categories = ["Movies", "TV Shows", "Anime", "Manga", "Games", "Other"]
+    
+    category_clean = category.strip().strip('.').strip('"').strip("'")
+    
+    for valid in valid_categories:
+        if valid.lower() in category_clean.lower():
+            return valid
+            
+    return "Other"
+
+
 async def generate_tweet(title: str, url: str, hashtags: str,
                          description: str = "") -> str:
     """
