@@ -3,7 +3,7 @@ import time
 
 from app.services.date_utils import parse_published_entry
 
-CRUNCHYROLL_RSS = "https://www.crunchyroll.com/newsrss"
+CRUNCHYROLL_RSS = "https://www.crunchyroll.com/rss"
 
 
 async def fetch_crunchyroll_news():

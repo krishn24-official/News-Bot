@@ -17,8 +17,6 @@ async def fetch_animecorner_news():
     feed = feedparser.parse(url)
 
     articles = []
-    current_time = time.time()
-    last_24_hours = 24 * 60 * 60
 
     for entry in feed.entries:
 
@@ -26,20 +24,19 @@ async def fetch_animecorner_news():
         if not published_at:
             continue
 
-        if (time.time() - published_at.timestamp()) <= last_24_hours:
-            description = ""
-            if hasattr(entry, "summary"):
-                description = clean_description(entry.summary)
-            elif hasattr(entry, "content") and entry.content:
-                description = clean_description(entry.content[0].get("value", ""))
+        description = ""
+        if hasattr(entry, "summary"):
+            description = clean_description(entry.summary)
+        elif hasattr(entry, "content") and entry.content:
+            description = clean_description(entry.content[0].get("value", ""))
 
-            articles.append({
-                "title": entry.title,
-                "url": entry.link,
-                "source": "animecorner",
-                "description": description,
-                "published_at": published_at
-            })
+        articles.append({
+            "title": entry.title,
+            "url": entry.link,
+            "source": "animecorner",
+            "description": description,
+            "published_at": published_at
+        })
 
     print("📰 AnimeCorner:", len(articles))
     return articles

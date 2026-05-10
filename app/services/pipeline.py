@@ -11,7 +11,7 @@ from app.sources.animenewsnetwork    import fetch_ann_news
 from app.sources.crunchyroll         import fetch_crunchyroll_news
 from app.sources.mal_news            import fetch_mal_news
 from app.sources.boxoffice           import fetch_boxoffice_news
-from app.sources.anime_trending      import fetch_trending_anime
+# from app.sources.anime_trending      import fetch_trending_anime
 from app.sources.google_trends       import fetch_google_trends
 from app.sources.imdb_news           import fetch_imdb_news
 from app.sources.studio_press        import fetch_studio_press
@@ -65,7 +65,7 @@ async def run_pipeline():
     crunchyroll_articles = await fetch_crunchyroll_news()
     mal_articles         = await fetch_mal_news()
     boxoffice_articles   = await fetch_boxoffice_news()
-    trending_articles    = await fetch_trending_anime()
+    # trending_articles    = await fetch_trending_anime()
     google_trends        = await fetch_google_trends()
     imdb_news            = await fetch_imdb_news()
     studio_news          = await fetch_studio_press()
@@ -78,13 +78,14 @@ async def run_pipeline():
         + crunchyroll_articles
         + mal_articles
         + boxoffice_articles
-        + trending_articles
+        # + trending_articles
         + google_trends
         + imdb_news
         + studio_news
     )
 
     print("📰 Total Articles:", len(all_articles))
+    print("🔎 Will filter and send up to 20 posts this cycle")
 
     # ✅ APPLY 24h FILTER FIRST
     fresh_articles = filter_recent_articles(all_articles)

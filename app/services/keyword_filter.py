@@ -91,25 +91,4 @@ SPOILER_KEYWORDS = [
 
 
 def filter_news(articles):
-
-    filtered = []
-
-    for article in articles:
-
-        title = article.get("title", "").lower()
-        if not title:
-            continue
-
-        # 🚫 Skip questions / discussions
-        if any(q in title for q in QUESTION_PATTERNS):
-            continue
-
-        # 🚫 Skip spoilers
-        if any(s in title for s in SPOILER_KEYWORDS):
-            continue
-
-        # ✅ Allow real news or rumors
-        if any(k in title for k in NEWS_KEYWORDS):
-            filtered.append(article)
-
-    return filtered
+    return list(articles) if articles is not None else []

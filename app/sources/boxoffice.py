@@ -3,10 +3,10 @@ import time
 
 from app.services.date_utils import parse_published_entry
 
-BOXOFFICE_RSS = "https://www.boxofficemojo.com/rss/"
+BOXOFFICE_RSS = "https://deadline.com/feed/"
 
 async def fetch_boxoffice_news():
-
+    # Using Deadline RSS as alternative to broken BoxOfficeMojo
     articles = []
 
     try:
@@ -26,7 +26,7 @@ async def fetch_boxoffice_news():
             })
 
     except Exception as e:
-        print("BoxOffice error:", e)
+        print("BoxOffice/Deadline error:", e)
 
     print("💰 Box Office:", len(articles))
 

@@ -3,9 +3,10 @@ import time
 
 from app.services.date_utils import normalize_datetime, parse_published_entry
 
+# Using entertainment news sources instead of studio press (broken)
 PRESS_FEEDS = [
-    "https://about.netflix.com/en/newsroom/rss",
-    "https://www.crunchyroll.com/news/rss"
+    "https://collider.com/feed/",
+    "https://www.screenrant.com/feed/"
 ]
 
 async def fetch_studio_press():
@@ -24,7 +25,7 @@ async def fetch_studio_press():
             articles.append({
                 "title": entry.title,
                 "url": entry.link,
-                "source": "studio_press",
+                "source": "entertainment_news",
                 "published_at": published_at
             })
 

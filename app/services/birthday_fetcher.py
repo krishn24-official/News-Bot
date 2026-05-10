@@ -11,26 +11,26 @@ HEADERS_ANILIST = {
 }
 
 # ── FETCH IMAGE FROM ANILIST USING ID ─────────────────────
-async def fetch_anilist_image(anilist_id):
-    query = """
-    query ($id: Int) {
-      Character(id: $id) {
-        image { large }
-      }
-    }
-    """
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            r = await client.post(
-                ANILIST_URL,
-                json={"query": query, "variables": {"id": anilist_id}},
-                headers=HEADERS_ANILIST
-            )
-            data = r.json()
-            return data["data"]["Character"]["image"]["large"]
-    except Exception as e:
-        print("❌ AniList image fetch error:", e)
-        return None
+# async def fetch_anilist_image(anilist_id):
+#     query = """
+#     query ($id: Int) {
+#       Character(id: $id) {
+#         image { large }
+#       }
+#     }
+#     """
+#     try:
+#         async with httpx.AsyncClient(timeout=30) as client:
+#             r = await client.post(
+#                 ANILIST_URL,
+#                 json={"query": query, "variables": {"id": anilist_id}},
+#                 headers=HEADERS_ANILIST
+#             )
+#             data = r.json()
+#             return data["data"]["Character"]["image"]["large"]
+#     except Exception as e:
+#         print("❌ AniList image fetch error:", e)
+#         return None
 
 
 # ── LOAD LOCAL CHARACTERS (FIXED) ─────────────────────────
@@ -50,13 +50,13 @@ async def load_local_birthdays(month, day):
             image_url = char.get("image")
 
             # 🔥 FIX: Fetch image using anilist_id if missing
-            if not image_url and char.get("anilist_id"):
-                image_url = await fetch_anilist_image(char["anilist_id"])
+            # if not image_url and char.get("anilist_id"):
+            #     image_url = await fetch_anilist_image(char["anilist_id"])
 
             results.append({
                 "type": "character",
                 "name": char["name"],
-                "image_url": image_url,
+                # "image_url": image_url,
                 "series": char["anime"],
                 "favourites": char.get("popularity", 0),
                 "birth_month": month,
@@ -74,7 +74,7 @@ query ($birthday: String) {
   Page(page: 1, perPage: 10) {
     characters(birthday: $birthday) {
       name { full native }
-      image { large }
+      # image { large }
       favourites
       dateOfBirth { month day year }
       media(perPage: 1, sort: POPULARITY_DESC) {
@@ -131,7 +131,7 @@ async def fetch_character_birthdays(month=None, day=None):
                             series = title_data.get("english") or title_data.get("romaji") or ""
 
             char_name = char.get("name", {}).get("full", "") if char.get("name") else ""
-            char_image = char.get("image", {}).get("large", "") if char.get("image") else ""
+            # char_image = char.get("image", {}).get("large", "") if char.get("image") else ""
             char_month = char.get("dateOfBirth", {}).get("month") if char.get("dateOfBirth") else None
             char_day = char.get("dateOfBirth", {}).get("day") if char.get("dateOfBirth") else None
 
@@ -139,7 +139,7 @@ async def fetch_character_birthdays(month=None, day=None):
                 characters.append({
                     "type": "character",
                     "name": char_name,
-                    "image_url": char_image,
+                    # "image_url": char_image,
                     "series": series,
                     "favourites": char.get("favourites", 0),
                     "birth_month": char_month,
