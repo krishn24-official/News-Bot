@@ -208,3 +208,21 @@ async def mark_event_posted(title: str, event_year: int):
         "posted_year":  today.year,
         "posted_at":    today,
     })
+
+
+# ── Characters (MongoDB) ───────────────────────────────────────────────────────
+
+async def get_characters_by_birthday(month: int, day: int):
+    """Fetch characters from the MongoDB collection born on this day."""
+    characters = []
+    async for char in db.characters.find({"birth_month": month, "birth_day": day}):
+        characters.append({
+            "type": "character",
+            "name": char.get("name", ""),
+            "series": char.get("anime_ids", ["Unknown"])[0].replace("anime_", "").replace("-", " ").title() if char.get("anime_ids") else "",
+            "favourites": char.get("popularity", 0),
+            "birth_month": month,
+            "birth_day": day,
+            "image": char.get("image")
+        })
+    return characters

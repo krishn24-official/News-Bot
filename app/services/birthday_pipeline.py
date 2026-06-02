@@ -20,7 +20,7 @@ from app.services.birthday_fetcher import fetch_character_birthdays, fetch_staff
 from app.services.actor_birthday   import fetch_actor_birthdays_today
 from app.services.on_this_day      import run_on_this_day_pipeline
 from app.services.notifier         import send_telegram_message
-from app.db                        import was_birthday_posted, mark_birthday_posted
+from app.db                        import was_birthday_posted, mark_birthday_posted, get_characters_by_birthday
 
 
 MONTHS = ["","January","February","March","April","May","June",
@@ -149,9 +149,16 @@ async def run_birthday_pipeline(month=None, day=None):
             char_count += 1
         await asyncio.sleep(1)
 
-    # ── 2. Local Characters (fallback) ────────────────
-    print("\n── Anime Characters (Local DB)...")
-    local_chars = get_character_birthdays_today(month, day)
+    # ── 2. Local Characters (MongoDB + Local JSON) ────────────────
+    print("\n── Anime Characters (MongoDB + Local DB)...")
+    mongo_chars = await get_characters_by_birthday(month, day)
+    local_json_chars = get_character_birthdays_today(month, day)
+    
+    # Combine both, prioritizing MongoDB
+    local_chars = mongo_chars + [
+        c for c in local_json_chars 
+        if not any(mc["name"].lower() == c["name"].lower() for mc in mongo_chars)
+    ]
 
     for char in local_chars:
         already = any(a.get("name","").lower() == char["name"].lower()
