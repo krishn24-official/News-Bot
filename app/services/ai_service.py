@@ -1,3 +1,4 @@
+import asyncio
 import httpx
 import os
 
@@ -23,19 +24,25 @@ async def _groq_chat(system_prompt: str, user_prompt: str, max_tokens: int = 200
         "max_tokens": max_tokens,
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(url, headers=headers, json=data)
-            response.raise_for_status()
-            result = response.json()
-            return result["choices"][0]["message"]["content"].strip()
+    max_retries = 3
+    for attempt in range(max_retries):
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.post(url, headers=headers, json=data)
+                response.raise_for_status()
+                result = response.json()
+                return result["choices"][0]["message"]["content"].strip()
 
-    except httpx.HTTPStatusError as e:
-        print("❌ GROQ HTTP ERROR:", e.response.text)
-        return ""
-    except Exception as e:
-        print("❌ GROQ UNKNOWN ERROR:", str(e))
-        return ""
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 429 and attempt < max_retries - 1:
+                print(f"⚠️ GROQ Rate Limit reached. Retrying in 5 seconds... (Attempt {attempt + 1}/{max_retries})")
+                await asyncio.sleep(5)
+                continue
+            print("❌ GROQ HTTP ERROR:", e.response.text)
+            return ""
+        except Exception as e:
+            print("❌ GROQ UNKNOWN ERROR:", str(e))
+            return ""
 
 
 async def categorize_news(title: str, description: str = "") -> str:
