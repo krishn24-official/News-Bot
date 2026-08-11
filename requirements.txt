@@ -1,3 +1,4 @@
+# AI News Agent Dependencies
 fastapi
 uvicorn
 httpx
