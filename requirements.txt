@@ -11,3 +11,5 @@ pytrends
 tweepy
 python-dateutil
 Pillow
+beautifulsoup4
+trafilatura

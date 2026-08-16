@@ -1,14 +1,29 @@
+import asyncio
 import os
 import httpx
 
-TELEGRAM_TOKEN   = os.getenv("TELEGRAM_TOKEN")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+from app.config import (
+    TELEGRAM_TOKEN,
+    TELEGRAM_CHAT_ID,
+    TELEGRAM_CHAT_ID_ANIME,
+    TELEGRAM_CHAT_ID_HOLLYWOOD,
+    TELEGRAM_CHAT_ID_INDIAN,
+    TELEGRAM_CHAT_ID_DEV
+)
 
+ACCOUNT_CHAT_IDS = {
+    "anime": TELEGRAM_CHAT_ID_ANIME,
+    "hollywood": TELEGRAM_CHAT_ID_HOLLYWOOD,
+    "indian": TELEGRAM_CHAT_ID_INDIAN,
+    "dev": TELEGRAM_CHAT_ID_DEV
+}
 
-async def send_telegram(message: str):
+async def send_telegram(message: str, chat_id: str = None):
     """Sends a plain text message to Telegram."""
+    
+    target_chat_id = chat_id or TELEGRAM_CHAT_ID
 
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+    if not TELEGRAM_TOKEN or not target_chat_id:
         print("⚠️ Telegram credentials missing")
         return False
 
@@ -16,7 +31,7 @@ async def send_telegram(message: str):
         async with httpx.AsyncClient(timeout=60) as client:
             url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
             payload = {
-                "chat_id":                  TELEGRAM_CHAT_ID,
+                "chat_id":                  target_chat_id,
                 "text":                     message,
                 "parse_mode":               "HTML",
                 "disable_web_page_preview": False
@@ -38,18 +53,41 @@ async def send_telegram(message: str):
         return False
 
 
-async def send_telegram_message(message: str):
-    return await send_telegram(message)
+async def send_telegram_message(message: str, chat_id: str = None):
+    return await send_telegram(message, chat_id)
 
 
-async def send_telegram_photo(photo_path: str, caption: str = ""):
+async def send_telegram_thread(tweets: list[str], header: str = "🔥 TRENDING DEEP DIVE", chat_id: str = None):
+    """
+    Sends a multi-tweet thread draft to Telegram as one header message
+    followed by each tweet as its own message (so each is easy to
+    individually copy-paste into X).
+    """
+    if not tweets:
+        return False
+
+    await send_telegram(f"<b>{header}</b>", chat_id)
+    await asyncio.sleep(0.5)
+
+    ok = True
+    for tweet in tweets:
+        sent = await send_telegram(tweet, chat_id)
+        ok = ok and sent
+        await asyncio.sleep(1)
+
+    return ok
+
+
+async def send_telegram_photo(photo_path: str, caption: str = "", chat_id: str = None):
     """
     Sends a photo file to Telegram with an optional caption.
     Used for birthday posters and other image posts.
     Returns True on success, False on failure.
     """
 
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+    target_chat_id = chat_id or TELEGRAM_CHAT_ID
+
+    if not TELEGRAM_TOKEN or not target_chat_id:
         print("⚠️ Telegram credentials missing")
         return False
 
@@ -64,7 +102,7 @@ async def send_telegram_photo(photo_path: str, caption: str = ""):
             with open(photo_path, "rb") as photo_file:
                 files   = {"photo": photo_file}
                 data    = {
-                    "chat_id":    TELEGRAM_CHAT_ID,
+                    "chat_id":    target_chat_id,
                     "caption":    caption,
                     "parse_mode": "Markdown"
                 }

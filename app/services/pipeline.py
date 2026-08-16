@@ -15,13 +15,26 @@ from app.sources.boxoffice           import fetch_boxoffice_news
 from app.sources.google_trends       import fetch_google_trends
 from app.sources.imdb_news           import fetch_imdb_news
 from app.sources.studio_press        import fetch_studio_press
+from app.sources.hackernews          import fetch_hackernews_news
+from app.sources.github_trending     import fetch_github_trending
+from app.sources.devto               import fetch_devto_news
+from app.sources.reddit_programming  import fetch_reddit_programming_news
+from app.sources.rss                 import fetch_all_rss_sources
 
 from app.services.keyword_filter     import filter_news
-from app.services.ai_service         import generate_tweet, categorize_news
+from app.services.ai_service         import generate_tweet, categorize_news, generate_deepdive_thread, classify_and_extract, generate_listicle_thread
+from app.services.article_fetcher    import fetch_full_article, fetch_html
+from app.services.listicle_detector  import is_listicle
+from app.services.listicle_extractor import extract_list_items
 from app.services.hashtag_service    import generate_hashtags
-from app.services.notifier           import send_telegram
-from app.db                          import save_news
+from app.services.notifier           import send_telegram, send_telegram_thread, ACCOUNT_CHAT_IDS
+from app.services.account_router     import classify_account
+from app.db                          import save_news, record_entity_mention, mark_deepdive_posted
 from app.services.date_utils         import normalize_datetime
+from app.services.entity_extraction  import extract_entities
+from app.services.trend_service      import is_trending, can_deepdive
+from app.sources.reddit_search       import search_reddit_theories
+from app.sources.wiki_fetch          import fetch_wiki_context
 
 from datetime import datetime, timedelta, timezone
 import asyncio
@@ -53,6 +66,45 @@ def filter_recent_articles(articles):
     return fresh
 
 
+async def handle_trend_deepdive(entity_key: str, display_name: str, article: dict, category: str, account: str):
+    """
+    Fired in the background when an entity crosses the trending threshold.
+    Gathers Reddit theories + wiki/lore context, generates a thread, and
+    posts it to Telegram tagged as a deep-dive (separate from the plain
+    news tweet, which is posted regardless).
+    """
+    try:
+        print(f"🔥 Trending: '{display_name}' — starting deep-dive enrichment")
+
+        reddit_task = search_reddit_theories(display_name, category=category, limit=5)
+        wiki_task = fetch_wiki_context(display_name)
+        full_content_task = fetch_full_article(article.get("url", ""))
+        reddit_results, wiki_context, full_content = await asyncio.gather(reddit_task, wiki_task, full_content_task)
+
+        reddit_snippets = [
+            f"{r['title']} — {r['snippet']}" if r.get("snippet") else r["title"]
+            for r in reddit_results
+        ]
+
+        thread = await generate_deepdive_thread(
+            topic=display_name,
+            article_title=article.get("title", ""),
+            article_url=article.get("url", ""),
+            reddit_snippets=reddit_snippets,
+            wiki_context=wiki_context,
+            full_content=full_content,
+        )
+
+        chat_id = ACCOUNT_CHAT_IDS.get(account)
+        await send_telegram_thread(thread, header=f"🔥 TRENDING: {display_name}", chat_id=chat_id)
+        await mark_deepdive_posted(entity_key)
+
+        print(f"✅ Deep-dive posted for '{display_name}' ({len(thread)} tweets) to {account}")
+
+    except Exception as e:
+        print(f"❌ Deep-dive error for '{display_name}':", repr(e))
+
+
 async def run_pipeline():
 
     print("🚀 Running News Pipeline...")
@@ -69,6 +121,11 @@ async def run_pipeline():
     google_trends        = await fetch_google_trends()
     imdb_news            = await fetch_imdb_news()
     studio_news          = await fetch_studio_press()
+    hn_news              = await fetch_hackernews_news()
+    gh_trending          = await fetch_github_trending()
+    devto_news           = await fetch_devto_news()
+    reddit_prog          = await fetch_reddit_programming_news()
+    rss_articles         = await fetch_all_rss_sources()
 
     all_articles = (
         youtube_articles
@@ -82,6 +139,11 @@ async def run_pipeline():
         + google_trends
         + imdb_news
         + studio_news
+        + hn_news
+        + gh_trending
+        + devto_news
+        + reddit_prog
+        + rss_articles
     )
 
     print("📰 Total Articles:", len(all_articles))
@@ -132,26 +194,71 @@ async def run_pipeline():
         print("Processing:", title)
         print("URL:", url)
 
-        category = await categorize_news(title, description)
+        classification = await classify_and_extract(title, description)
+        category = classification["category"]
+        entities = classification["entities"]
+        
         article["category"] = category
         print(f"🏷️ Category: {category}")
+
+        account = classify_account(category, title, description, article.get("source", ""))
+        print(f"📬 Routed to: {account} ({category})")
 
         saved = await save_news(article)
         if not saved:
             print("⏭ Already seen, skipping")
             continue
 
+        if account == "unrouted":
+            print(f"⏭ Unrouted category '{category}', skipping Telegram post")
+            continue
+
+        # TODO: Consider fetching full_content concurrently for the batch using asyncio.gather if latency becomes high
+        start_time = asyncio.get_running_loop().time()
+        
+        raw_html = await fetch_html(url)
+        full_content = await fetch_full_article(url, html_content=raw_html)
+        
+        elapsed = asyncio.get_running_loop().time() - start_time
+        print(f"📄 Full article fetched ({len(full_content)} chars) in {elapsed:.1f}s")
+
         hashtags = generate_hashtags(title)
 
-        tweet_text = await generate_tweet(title, url, hashtags, description)
+        if is_listicle(title):
+            list_items = await extract_list_items(url, raw_html=raw_html)
+            thread = await generate_listicle_thread(title, url, list_items, full_content)
+            chat_id = ACCOUNT_CHAT_IDS.get(account)
+            await send_telegram_thread(thread, header="📋 " + title, chat_id=chat_id)
+            sent_count += 1
+            print(f"✅ Sent to Telegram ({sent_count}/20) to {account} as Listicle Thread")
+        else:
+            tweet_text = await generate_tweet(title, url, hashtags, description, full_content=full_content)
+            await asyncio.sleep(2)
+            print("📝 Tweet Preview:\n", tweet_text)
+            chat_id = ACCOUNT_CHAT_IDS.get(account)
+            await send_telegram(tweet_text, chat_id=chat_id)
+            sent_count += 1
+            print(f"✅ Sent to Telegram ({sent_count}/20) to {account}")
+
+        # ── Trend tracking + deep-dive trigger (Lane B) ─────────────────────
+        # Runs alongside the plain news tweet above (Lane A) — doesn't block it.
+        try:
+            for entity in entities:
+                await record_entity_mention(
+                    entity_key=entity["key"],
+                    display_name=entity["display"],
+                    category=category,
+                    source=article.get("source", ""),
+                    url=url,
+                )
+
+                if await is_trending(entity["key"]) and await can_deepdive(entity["key"]):
+                    asyncio.create_task(
+                        handle_trend_deepdive(entity["key"], entity["display"], article, category, account)
+                    )
+        except Exception as e:
+            print("❌ Trend tracking error:", repr(e))
+
         await asyncio.sleep(2)
-
-        print("📝 Tweet Preview:\n", tweet_text)
-
-        await send_telegram(tweet_text)
-        sent_count += 1
-
-        print(f"✅ Sent to Telegram ({sent_count}/20)")
-        await asyncio.sleep(1)
 
     print(f"\n✅ Pipeline Completed — {sent_count} tweets sent")

@@ -2,7 +2,7 @@ import os
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import DuplicateKeyError
-from datetime import datetime
+from datetime import datetime, timezone
 
 load_dotenv()
 
@@ -19,6 +19,8 @@ client = AsyncIOMotorClient(
 db = client.newsdb
 collection = db.articles
 tweets_collection = db.tweets      # ← new collection for Make.com
+entity_mentions_collection = db.entity_mentions   # ← trend tracking
+trend_status_collection = db.trend_status         # ← deep-dive cooldown
 
 
 # 🔥 Clean duplicate URLs before creating index
@@ -208,6 +210,44 @@ async def mark_event_posted(title: str, event_year: int):
         "posted_year":  today.year,
         "posted_at":    today,
     })
+
+
+# ── Trend tracking ─────────────────────────────────────────────────────────────
+
+async def record_entity_mention(entity_key: str, display_name: str, category: str,
+                                  source: str, url: str, mentioned_at: datetime = None):
+    """Logs one sighting of an entity/topic from one article. Used to compute velocity."""
+    await entity_mentions_collection.insert_one({
+        "entity_key":   entity_key,
+        "display_name": display_name,
+        "category":     category,
+        "source":       source,
+        "url":          url,
+        "mentioned_at": mentioned_at or datetime.now(timezone.utc),
+    })
+
+
+async def count_recent_distinct_sources(entity_key: str, since) -> int:
+    """How many DISTINCT sources have mentioned this entity since `since`."""
+    sources = await entity_mentions_collection.distinct(
+        "source",
+        {"entity_key": entity_key, "mentioned_at": {"$gte": since}}
+    )
+    return len(sources)
+
+
+async def get_last_deepdive(entity_key: str):
+    """Returns last deep-dive datetime for this entity, or None."""
+    doc = await trend_status_collection.find_one({"entity_key": entity_key})
+    return doc.get("last_deepdive_at") if doc else None
+
+
+async def mark_deepdive_posted(entity_key: str):
+    await trend_status_collection.update_one(
+        {"entity_key": entity_key},
+        {"$set": {"last_deepdive_at": datetime.now(timezone.utc)}},
+        upsert=True,
+    )
 
 
 # ── Characters (MongoDB) ───────────────────────────────────────────────────────
