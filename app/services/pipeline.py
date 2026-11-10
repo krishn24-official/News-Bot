@@ -29,7 +29,10 @@ from app.services.listicle_extractor import extract_list_items
 from app.services.hashtag_service    import generate_hashtags
 from app.services.notifier           import send_telegram, send_telegram_thread, ACCOUNT_CHAT_IDS
 from app.services.account_router     import classify_account
-from app.db                          import save_news, record_entity_mention, mark_deepdive_posted
+from app.db                          import (
+    save_news, record_entity_mention, mark_deepdive_posted,
+    remember_url_locally, url_seen_locally,
+)
 from app.services.date_utils         import normalize_datetime
 from app.services.entity_extraction  import extract_entities
 from app.services.trend_service      import is_trending, can_deepdive
@@ -205,11 +208,16 @@ async def run_pipeline():
         print(f"📬 Routed to: {account} ({category})")
 
         saved = await save_news(article)
-        if not saved:
+        if saved is None and url_seen_locally(url):
+            print("⏭ Already sent while the database was down, skipping")
+            continue
+        if saved is False:
             print("⏭ Already seen, skipping")
             continue
 
         if account == "unrouted":
+            if saved is None:
+                remember_url_locally(url)
             print(f"⏭ Unrouted category '{category}', skipping Telegram post")
             continue
 
@@ -222,21 +230,31 @@ async def run_pipeline():
         elapsed = asyncio.get_running_loop().time() - start_time
         print(f"📄 Full article fetched ({len(full_content)} chars) in {elapsed:.1f}s")
 
-        hashtags = generate_hashtags(title)
+        hashtags = generate_hashtags(title, category)
 
         if is_listicle(title):
             list_items = await extract_list_items(url, raw_html=raw_html)
             thread = await generate_listicle_thread(title, url, list_items, full_content)
             chat_id = ACCOUNT_CHAT_IDS.get(account)
-            await send_telegram_thread(thread, header="📋 " + title, chat_id=chat_id)
+            sent = await send_telegram_thread(thread, header="📋 " + title, chat_id=chat_id)
+            if not sent:
+                print(f"⚠️ Telegram did not accept the listicle for {account}")
+                continue
+            if saved is None:
+                remember_url_locally(url)
             sent_count += 1
             print(f"✅ Sent to Telegram ({sent_count}/20) to {account} as Listicle Thread")
         else:
-            tweet_text = await generate_tweet(title, url, hashtags, description, full_content=full_content)
+            tweet_text = await generate_tweet(title, url, hashtags, description, full_content=full_content, category=category)
             await asyncio.sleep(2)
             print("📝 Tweet Preview:\n", tweet_text)
             chat_id = ACCOUNT_CHAT_IDS.get(account)
-            await send_telegram(tweet_text, chat_id=chat_id)
+            sent = await send_telegram(tweet_text, chat_id=chat_id)
+            if not sent:
+                print(f"⚠️ Telegram did not accept the post for {account}")
+                continue
+            if saved is None:
+                remember_url_locally(url)
             sent_count += 1
             print(f"✅ Sent to Telegram ({sent_count}/20) to {account}")
 

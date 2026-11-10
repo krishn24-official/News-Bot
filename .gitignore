@@ -38,6 +38,9 @@ MANIFEST
 .env
 .env.local
 
+# Local URL memory used when MongoDB is unreachable
+data/seen_urls.txt
+
 # OS
 .DS_Store
 Thumbs.db

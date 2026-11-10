@@ -13,7 +13,7 @@ if not MONGO_URI:
 
 client = AsyncIOMotorClient(
     MONGO_URI,
-    serverSelectionTimeoutMS=5000
+    serverSelectionTimeoutMS=30000
 )
 
 db = client.newsdb
@@ -88,22 +88,59 @@ async def create_indexes():
         print("❌ Index creation error:", e)
 
 
+_db_down = False
+_local_seen = None
+_SEEN_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "seen_urls.txt")
+
+
+def normalize_article_url(url: str) -> str:
+    url = (url or "").strip()
+    if "youtube.com/watch" in url:
+        return url.split("&")[0]
+    return url.split("?")[0]
+
+
+def _load_local_seen() -> set:
+    global _local_seen
+    if _local_seen is None:
+        _local_seen = set()
+        if os.path.exists(_SEEN_PATH):
+            with open(_SEEN_PATH, encoding="utf-8") as handle:
+                _local_seen.update(line.strip() for line in handle if line.strip())
+    return _local_seen
+
+
+def url_seen_locally(url: str) -> bool:
+    return normalize_article_url(url) in _load_local_seen()
+
+
+def remember_url_locally(url: str) -> None:
+    url = normalize_article_url(url)
+    if not url or url in _load_local_seen():
+        return
+    os.makedirs(os.path.dirname(_SEEN_PATH), exist_ok=True)
+    with open(_SEEN_PATH, "a", encoding="utf-8") as handle:
+        handle.write(url + "\n")
+    _local_seen.add(url)
+
+
 # 🔥 Save news article (skip duplicates)
+# True = saved, False = duplicate, None = database unreachable
 async def save_news(article):
+    global _db_down
+
+    url = normalize_article_url(article.get("url", ""))
+    title = article.get("title", "<untitled>")
+    if not url:
+        print("⚠️ No URL found, skipping article:", title)
+        return False
+
+    article["url"] = url
+
+    if _db_down:
+        return None
+
     try:
-
-        url = article.get("url", "").strip()
-        title = article.get("title", "<untitled>")
-        if not url:
-            print("⚠️ No URL found, skipping article:", title)
-            return False
-
-        if "youtube.com/watch" in url:
-            url = url.split("&")[0]
-        else:
-            url = url.split("?")[0]
-
-        article["url"] = url
         existing = await collection.find_one({"url": url})
 
         if existing:
@@ -119,8 +156,9 @@ async def save_news(article):
         return False
 
     except Exception as e:
-        print("❌ DB Error:", e)
-        return False
+        _db_down = True
+        print("❌ DB unavailable. Posts will continue and be remembered locally:", e)
+        return None
 
 
 # 🔥 Save generated tweet to 'tweets' collection

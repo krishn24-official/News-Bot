@@ -18,8 +18,8 @@ ACCOUNT_CHAT_IDS = {
     "dev": TELEGRAM_CHAT_ID_DEV
 }
 
-async def send_telegram(message: str, chat_id: str = None):
-    """Sends a plain text message to Telegram."""
+async def send_telegram(message: str, chat_id: str = None, parse_mode: str = None):
+    """Sends a message to Telegram. Tweet drafts stay plain text so a copy into X is exact."""
     
     target_chat_id = chat_id or TELEGRAM_CHAT_ID
 
@@ -33,9 +33,10 @@ async def send_telegram(message: str, chat_id: str = None):
             payload = {
                 "chat_id":                  target_chat_id,
                 "text":                     message,
-                "parse_mode":               "HTML",
                 "disable_web_page_preview": False
             }
+            if parse_mode:
+                payload["parse_mode"] = parse_mode
             response = await client.post(url, json=payload)
 
             if response.status_code == 200:
@@ -66,7 +67,8 @@ async def send_telegram_thread(tweets: list[str], header: str = "🔥 TRENDING D
     if not tweets:
         return False
 
-    await send_telegram(f"<b>{header}</b>", chat_id)
+    import html as _html
+    await send_telegram(f"<b>{_html.escape(header)}</b>", chat_id, parse_mode="HTML")
     await asyncio.sleep(0.5)
 
     ok = True

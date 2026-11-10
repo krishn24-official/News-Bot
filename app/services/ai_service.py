@@ -2,6 +2,7 @@ import asyncio
 import httpx
 import json
 import os
+import re
 
 from app.services.text_utils import _normalize_key
 
@@ -18,7 +19,7 @@ async def _groq_chat(system_prompt: str, user_prompt: str, max_tokens: int = 200
         "Content-Type": "application/json",
     }
     data = {
-        "model": "llama-3.1-8b-instant",
+        "model": "qwen/qwen3.8-27b",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user",   "content": user_prompt},
@@ -34,7 +35,9 @@ async def _groq_chat(system_prompt: str, user_prompt: str, max_tokens: int = 200
                 response = await client.post(url, headers=headers, json=data)
                 response.raise_for_status()
                 result = response.json()
-                return result["choices"][0]["message"]["content"].strip()
+                content = result["choices"][0]["message"].get("content") or ""
+                content = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
+                return content
 
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 429 and attempt < max_retries - 1:
@@ -153,88 +156,123 @@ async def categorize_news(title: str, description: str = "") -> str:
     return "Other"
 
 
+# X wraps every link as t.co and counts it as 23 characters, not the raw URL length.
+X_URL_WEIGHT = 23
+X_LIMIT = 280
+
+
+def _clean_tweet_body(body: str) -> str:
+    text = (body or "").strip().strip("`")
+    if text.lower().startswith("tweet:"):
+        text = text.split(":", 1)[1].strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
+        text = text[1:-1].strip()
+    lines = [line.strip() for line in text.splitlines()]
+    compact = []
+    blank = False
+    for line in lines:
+        if not line:
+            if compact and not blank:
+                compact.append("")
+            blank = True
+            continue
+        compact.append(line)
+        blank = False
+    return "\n".join(compact).strip()
+
+
+def _shape_for_x(body: str) -> str:
+    """Put the hook on its own line when the model returns one paragraph."""
+    if "\n" in body:
+        return body
+    match = re.match(r"^(.+?[.!?])\s+(\S.{20,})$", body, re.S)
+    if not match:
+        return body
+    return f"{match.group(1)}\n\n{match.group(2)}"
+
+
+def _trim_to_sentence(body: str, limit: int) -> str:
+    if len(body) <= limit:
+        return body
+    window = body[:limit]
+    for punct in [".", "!", "?"]:
+        last = window.rfind(punct)
+        if last > limit // 2:
+            return window[: last + 1].strip()
+    cut = window.rsplit(" ", 1)[0].rstrip(",;: ")
+    return cut.strip()
+
+
 async def generate_tweet(title: str, url: str, hashtags: str,
-                         description: str = "", full_content: str = "") -> str:
+                         description: str = "", full_content: str = "",
+                         category: str = "") -> str:
     """
-    Generates a complete X (Twitter) tweet.
+    Drafts one X post that can be copied straight out of Telegram.
 
-    Format:
-      Clean Title
+    Shape:
+      Specific hook
 
-      1-2 sentence summary (MUST be complete sentences, no cutting off)
+      One concrete fact
 
-      #Tag1 #Tag2 #Tag3
+      #OneSpecificTag
       source_url
 
-    Rules:
-    - Body text (title + summary) must stay under 150 characters
-      so hashtags and URL fit within 280 total
-    - Never cut a sentence in the middle
-    - Always end with a complete thought
+    X counts the link as 23 characters, so the hook is not crushed by a long URL.
     """
+    hashtags = (hashtags or "").strip()
+    separator = 3 if hashtags else 2  # blank line, plus the line break before the url
+    tag_weight = len(hashtags) + (1 if hashtags else 0)
+    max_body_len = min(220, X_LIMIT - X_URL_WEIGHT - tag_weight - separator)
+    max_body_len = max(80, max_body_len)
 
-    # Calculate exactly how much space we have for the body
-    # 280 total - URL length - hashtags length - 4 newlines
-    url_len      = len(url)
-    hashtag_len  = len(hashtags)
-    overhead     = url_len + hashtag_len + 4   # 4 for \n\n and \n
-    max_body_len = 280 - overhead
+    audience = {
+        "Anime": "anime fans",
+        "Manga": "manga readers",
+        "Movies": "movie fans",
+        "TV Shows": "TV fans",
+        "Games": "people who play games",
+        "Tech": "developers",
+    }.get(category, "fans")
 
     system_prompt = (
-        "You are a social media writer for an entertainment news X (Twitter) account. "
-        "Write engaging, punchy content. "
+        f"You write posts for an X account followed by {audience}. "
+        "The reader should understand the news in two seconds and want to reply.\n"
         "STRICT RULES:\n"
-        f"1. Your output must be {max_body_len} characters or less — this is critical\n"
-        "2. Write COMPLETE sentences only — never cut a sentence in the middle\n"
-        "3. Format: Line 1 = clean title. Line 2-3 = 1-2 complete sentences of context\n"
-        "4. Do NOT include hashtags or URLs — those are added separately\n"
-        "5. If you cannot fit a complete sentence, just write the title on line 1 and stop\n"
-        "6. Better to write less than to cut a sentence halfway"
+        f"1. Output at most {max_body_len} characters.\n"
+        "2. Line 1 is a hook: the single most specific fact, name, number, or date. "
+        "It must be true to the article. Do not restate the headline as a label.\n"
+        "3. Then a blank line, then one short sentence that adds a new fact. Do not restate the hook.\n"
+        "4. Use a name, title, date, or number from the source. Never be vague.\n"
+        "5. Complete sentences only. Do not use em dashes, hashtags, URLs, or emojis.\n"
+        "6. Do not start with Breaking, Just in, Exciting, Wow, or Source.\n"
+        "7. Do not invent quotes, dates, or reactions.\n"
+        "8. If space is tight, keep the hook and one sentence.\n"
+        "Example shape, do not copy this topic:\n"
+        "Sony just showed a black-and-red Spider-Man suit with no web pattern.\n\n"
+        "The photos are from the New York set, and the studio has not confirmed the plot."
     )
 
-    if full_content:
-        user_prompt = (
-            f"Title: {title}\n\n"
-            f"Full article context: {full_content[:2000]}\n\n"
-            f"Write the tweet body. Max {max_body_len} chars. Complete sentences only. "
-            f"If the article lists specific items (names, titles, numbers), "
-            f"include the most notable 1-2 of them specifically rather than being generic."
-        )
-    elif description:
-        user_prompt = (
-            f"Title: {title}\n\n"
-            f"Extra details: {description[:300]}\n\n"
-            f"Write the tweet body. Max {max_body_len} chars. Complete sentences only."
-        )
-    else:
-        user_prompt = (
-            f"Title: {title}\n\n"
-            f"Write the tweet body. Max {max_body_len} chars. Complete sentences only."
-        )
+    context = full_content[:2000] if full_content else description[:500]
+    user_prompt = (
+        f"Title: {title}\n\n"
+        f"Source details: {context or 'None beyond the title.'}\n\n"
+        f"Write the post body. Max {max_body_len} characters."
+    )
 
-    body = await _groq_chat(system_prompt, user_prompt, max_tokens=120)
+    body = _clean_tweet_body(await _groq_chat(system_prompt, user_prompt, max_tokens=180))
 
     if not body:
-        # Fallback — use title only, clean it up
         body = title if len(title) <= max_body_len else title[:max_body_len].rsplit(" ", 1)[0]
 
-    # Safety check — if body is still too long, trim at last complete sentence
-    if len(body) > max_body_len:
-        # Try to cut at last sentence ending
-        for punct in [".", "!", "?"]:
-            last = body[:max_body_len].rfind(punct)
-            if last > max_body_len // 2:
-                body = body[:last + 1]
-                break
-        else:
-            # No good sentence break found — fall back to title only,
-            # per rule 5 (never leave a dangling clause on the page)
-            body = title if len(title) <= max_body_len else title[:max_body_len].rsplit(" ", 1)[0].rstrip(",;: ")
+    body = _shape_for_x(_trim_to_sentence(body, max_body_len))
 
-    # Assemble full tweet
-    tweet = f"{body}\n\n{hashtags}\n{url}"
+    if hashtags:
+        tweet = f"{body}\n\n{hashtags}\n{url}"
+    else:
+        tweet = f"{body}\n\n{url}"
 
-    print(f"📏 Body: {len(body)} chars | Hashtags: {hashtag_len} | URL: {url_len} | Total: {len(tweet)}")
+    x_count = len(body) + separator + tag_weight + X_URL_WEIGHT
+    print(f"📏 Body: {len(body)} chars | Hashtags: {tag_weight} | X-weighted total: {x_count}")
     return tweet
 
 
@@ -261,7 +299,7 @@ async def generate_deepdive_thread(topic: str, article_title: str, article_url: 
         "1. Never quote sources verbatim — paraphrase everything, always.\n"
         "2. Each tweet must be 260 characters or less.\n"
         "3. Prefix each tweet with its position, e.g. '1/3 '.\n"
-        "4. Tweet 1 = the hook (what's happening + why it matters). Use the full article context for specifics.\n"
+        "4. Tweet 1 opens with one specific fact a fan would reply to, then why it matters. No 'Breaking' label.\n"
         "5. Tweet 2 = a theory or connection fans are making (from Reddit context), in your own words.\n"
         "6. Tweet 3 (if used) = relevant history/lore tying it together, in your own words.\n"
         "7. Return ONLY a JSON array of strings, no prose, no markdown fences."
@@ -322,7 +360,7 @@ async def generate_listicle_thread(title: str, url: str, list_items: list[str],
         "STRICT RULES:\n"
         "1. Each tweet must be 260 characters or less.\n"
         "2. Prefix each tweet with its position, e.g. '1/3 '.\n"
-        "3. Tweet 1 = the hook (mention the count and topic).\n"
+        "3. Tweet 1 opens with the count and the most notable name on the list, not a generic headline.\n"
         "4. Tweet 2 = name the top 4-6 items as a compact numbered list.\n"
         "5. Tweet 3 (optional) = next batch of items, OR skip to the close if not enough items.\n"
         "6. Final tweet = 'Full ranked list: {url}' (literally write '{url}', it will be replaced).\n"

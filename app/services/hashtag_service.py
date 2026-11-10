@@ -2,6 +2,8 @@
 # hashtag_service.py  —  Smart, franchise-aware hashtag generator
 # ============================================================
 
+import re
+
 # Keyword → list of hashtags to append
 FRANCHISE_TAGS = {
     # ── ANIME ──────────────────────────────────────────────
@@ -117,32 +119,52 @@ FRANCHISE_TAGS = {
     "manga":            ["#Manga"],
 }
 
-# Base tags always included (kept short to leave room for specific ones)
-BASE_TAGS = ["#Entertainment", "#Trending"]
+# Used only when the title matches no franchise. Broad tags like
+# #Entertainment and #Trending do not help a post get found.
+CATEGORY_TAGS = {
+    "anime": "#Anime",
+    "manga": "#Manga",
+    "movies": "#Movies",
+    "tv shows": "#TV",
+    "games": "#Gaming",
+    "tech": "#Tech",
+}
 
-# Max hashtags in a tweet (X recommends ≤5–7)
-MAX_HASHTAGS = 5
+# Two specific tags. More than that reads like a bot and hurts reach.
+MAX_HASHTAGS = 2
 
 
-def generate_hashtags(title: str) -> str:
+def _keyword_in_title(keyword: str, title_lower: str) -> bool:
+    if " " in keyword or "-" in keyword:
+        return keyword in title_lower
+    return re.search(r"\b" + re.escape(keyword) + r"\b", title_lower) is not None
+
+
+def generate_hashtags(title: str, category: str = "") -> str:
     """
-    Returns a string of space-separated hashtags relevant to the article title.
-    Always includes base tags; adds franchise/content-specific tags on top.
+    Returns up to two hashtags a fan would actually search.
+    Longest franchise match wins, so "jujutsu kaisen" beats a generic "anime" hit.
     """
     title_lower = title.lower()
-    collected: list[str] = []
+    matches = []
 
     for keyword, tags in FRANCHISE_TAGS.items():
-        if keyword in title_lower:
-            for tag in tags:
-                if tag not in collected:
-                    collected.append(tag)
-            if len(collected) >= MAX_HASHTAGS:
-                break
+        if _keyword_in_title(keyword, title_lower):
+            matches.append((len(keyword), tags))
 
-    # Fill remaining slots with base tags
-    for tag in BASE_TAGS:
-        if tag not in collected and len(collected) < MAX_HASHTAGS:
-            collected.append(tag)
+    matches.sort(key=lambda item: item[0], reverse=True)
+
+    collected: list[str] = []
+    for _, tags in matches:
+        for tag in tags:
+            if tag not in collected:
+                collected.append(tag)
+            if len(collected) >= MAX_HASHTAGS:
+                return " ".join(collected[:MAX_HASHTAGS])
+
+    if not collected:
+        fallback = CATEGORY_TAGS.get((category or "").lower())
+        if fallback:
+            collected.append(fallback)
 
     return " ".join(collected[:MAX_HASHTAGS])
