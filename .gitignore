@@ -37,6 +37,8 @@ MANIFEST
 # Environment variables
 .env
 .env.local
+.env.*
+!.env.example
 
 # Local URL memory used when MongoDB is unreachable
 data/seen_urls.txt
@@ -44,3 +46,14 @@ data/seen_urls.txt
 # OS
 .DS_Store
 Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
