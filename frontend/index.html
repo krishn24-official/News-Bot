@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0f1115">
+  <title>News Bot · Drafts</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Sign in -->
+  <section id="login" class="screen" hidden>
+    <form id="login-form" class="login-card">
+      <h1>News Bot</h1>
+      <p class="muted">Drafts for your X accounts.</p>
+      <label>Password
+        <input id="password" type="password" autocomplete="current-password" required>
+      </label>
+      <details>
+        <summary>Server address</summary>
+        <label>Backend URL
+          <input id="backend-url" type="url" placeholder="https://your-app.onrender.com">
+        </label>
+      </details>
+      <button type="submit" class="btn primary">Open dashboard</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- Dashboard -->
+  <section id="app" class="screen" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span id="server-dot" class="dot waking" aria-hidden="true"></span>
+        <div>
+          <h1>News Bot</h1>
+          <p id="server-text" class="muted small">Connecting…</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="run-btn" class="btn">Fetch news now</button>
+        <button id="logout-btn" class="btn ghost" title="Sign out">Sign out</button>
+      </div>
+    </header>
+
+    <nav id="tabs" class="tabs" aria-label="Accounts"></nav>
+
+    <div class="filters" role="tablist" aria-label="Draft status">
+      <button class="chip active" data-status="pending">To post</button>
+      <button class="chip" data-status="posted">Posted</button>
+      <button class="chip" data-status="skipped">Skipped</button>
+    </div>
+
+    <div id="banner" class="banner" hidden></div>
+    <main id="list" class="list" aria-live="polite"></main>
+  </section>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <template id="card-tpl">
+    <article class="card">
+      <div class="card-head">
+        <span class="account"></span>
+        <span class="time muted small"></span>
+      </div>
+      <p class="title muted small"></p>
+      <div class="parts"></div>
+      <div class="actions"></div>
+    </article>
+  </template>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

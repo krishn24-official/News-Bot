@@ -8,14 +8,17 @@ from app.config import (
     TELEGRAM_CHAT_ID_ANIME,
     TELEGRAM_CHAT_ID_HOLLYWOOD,
     TELEGRAM_CHAT_ID_INDIAN,
-    TELEGRAM_CHAT_ID_DEV
+    TELEGRAM_CHAT_ID_DEV,
+    TELEGRAM_CHAT_ID_INDIA_NEWS,
 )
 
 ACCOUNT_CHAT_IDS = {
     "anime": TELEGRAM_CHAT_ID_ANIME,
     "hollywood": TELEGRAM_CHAT_ID_HOLLYWOOD,
     "indian": TELEGRAM_CHAT_ID_INDIAN,
-    "dev": TELEGRAM_CHAT_ID_DEV
+    "dev": TELEGRAM_CHAT_ID_DEV,
+    # India news shares the Indian chat unless it gets its own
+    "india_news": TELEGRAM_CHAT_ID_INDIA_NEWS or TELEGRAM_CHAT_ID_INDIAN,
 }
 
 async def send_telegram(message: str, chat_id: str = None, parse_mode: str = None):

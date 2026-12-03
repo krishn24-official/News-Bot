@@ -24,6 +24,13 @@ RSS_SOURCES = [
     # Dev / Tech
     {"name": "TechCrunch",     "url": "https://techcrunch.com/feed/"},
     {"name": "The Verge",      "url": "https://www.theverge.com/rss/index.xml"},
+
+    # India news (routed to the india_news account by source name)
+    {"name": "The Hindu",       "url": "https://www.thehindu.com/news/national/feeder/default.rss"},
+    {"name": "Indian Express",  "url": "https://indianexpress.com/section/india/feed/"},
+    {"name": "NDTV",            "url": "https://feeds.feedburner.com/ndtvnews-top-stories"},
+    {"name": "Hindustan Times", "url": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml"},
+    {"name": "ESPNcricinfo",    "url": "https://www.espncricinfo.com/rss/content/story/feeds/0.xml"},
 ]
 
 async def fetch_single_rss_source(source: dict) -> list[dict]:

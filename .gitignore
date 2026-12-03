@@ -42,6 +42,10 @@ MANIFEST
 
 # Local URL memory used when MongoDB is unreachable
 data/seen_urls.txt
+# Telegram drafts and the X post log
+data/drafts.json
+data/x_post_log.json
+data/*.tmp
 
 # OS
 .DS_Store

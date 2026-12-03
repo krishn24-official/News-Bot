@@ -27,7 +27,10 @@ from app.services.article_fetcher    import fetch_full_article, fetch_html
 from app.services.listicle_detector  import is_listicle
 from app.services.listicle_extractor import extract_list_items
 from app.services.hashtag_service    import generate_hashtags
-from app.services.notifier           import send_telegram, send_telegram_thread, ACCOUNT_CHAT_IDS
+from app.services.notifier           import ACCOUNT_CHAT_IDS
+from app.services                    import x_poster
+from app.services                    import draft_store
+from app.services.telegram_actions   import send_draft, send_posted_notice, TELEGRAM_ENABLED
 from app.services.account_router     import classify_account
 from app.db                          import (
     save_news, record_entity_mention, mark_deepdive_posted,
@@ -41,6 +44,62 @@ from app.sources.wiki_fetch          import fetch_wiki_context
 
 from datetime import datetime, timedelta, timezone
 import asyncio
+import os
+
+MAX_POSTS_PER_CYCLE = 20
+# Keeps a busy feed (India news) from filling every slot in a cycle
+MAX_PER_ACCOUNT_PER_CYCLE = int(os.getenv("MAX_PER_ACCOUNT_PER_CYCLE", "4"))
+
+
+async def deliver(account: str, tweets: list[str], source_url: str = "", header: str = "",
+                  title: str = "") -> bool:
+    """
+    Saves the draft for the web dashboard, and also sends it to Telegram when
+    TELEGRAM_ENABLED is on. Auto mode posts straight to X (within the daily
+    cap and spacing) and saves it as already posted.
+    """
+    x_ready = x_poster.prepare_for_x(tweets)
+    if not x_ready:
+        return False
+    chat_id = ACCOUNT_CHAT_IDS.get(account)
+
+    allowed, reason = x_poster.can_autopost(account)
+    if allowed:
+        result = await x_poster.post_to_x(account, x_ready)
+        if result["ok"]:
+            await draft_store.create_draft(account, x_ready, source_url, header, title,
+                                           status="posted", post_url=result["url"])
+            if TELEGRAM_ENABLED and chat_id:
+                await send_posted_notice(chat_id, x_ready, result["url"], header)
+            return True
+        print(f"⚠️ Auto-post failed for {account}, saving as a draft: {result['error']}")
+    elif x_poster.account_mode(account) == "auto":
+        print(f"⏸ Not auto-posting to {account}: {reason}. Saving as a draft.")
+
+    draft_id = await draft_store.create_draft(account, x_ready, source_url, header, title)
+    if TELEGRAM_ENABLED:
+        await send_draft(account, chat_id, x_ready, source_url=source_url, header=header, draft_id=draft_id)
+    return True
+
+
+# Status for the dashboard. Resets when the server restarts.
+pipeline_state = {"running": False, "last_started": None, "last_finished": None, "last_sent": 0}
+_pipeline_lock = asyncio.Lock()
+
+
+async def run_pipeline():
+    """Runs one cycle, unless one is already running (scheduler, startup, or the dashboard)."""
+    if _pipeline_lock.locked():
+        print("⏭ Pipeline already running, skipping this trigger")
+        return
+    async with _pipeline_lock:
+        pipeline_state["running"] = True
+        pipeline_state["last_started"] = datetime.now(timezone.utc).isoformat()
+        try:
+            pipeline_state["last_sent"] = await _run_pipeline_cycle()
+        finally:
+            pipeline_state["running"] = False
+            pipeline_state["last_finished"] = datetime.now(timezone.utc).isoformat()
 
 
 # ✅ FIXED: moved outside function
@@ -98,8 +157,8 @@ async def handle_trend_deepdive(entity_key: str, display_name: str, article: dic
             full_content=full_content,
         )
 
-        chat_id = ACCOUNT_CHAT_IDS.get(account)
-        await send_telegram_thread(thread, header=f"🔥 TRENDING: {display_name}", chat_id=chat_id)
+        await deliver(account, thread, source_url=article.get("url", ""),
+                      header=f"🔥 TRENDING: {display_name}", title=article.get("title", ""))
         await mark_deepdive_posted(entity_key)
 
         print(f"✅ Deep-dive posted for '{display_name}' ({len(thread)} tweets) to {account}")
@@ -108,7 +167,7 @@ async def handle_trend_deepdive(entity_key: str, display_name: str, article: dic
         print(f"❌ Deep-dive error for '{display_name}':", repr(e))
 
 
-async def run_pipeline():
+async def _run_pipeline_cycle() -> int:
 
     print("🚀 Running News Pipeline...")
 
@@ -150,7 +209,7 @@ async def run_pipeline():
     )
 
     print("📰 Total Articles:", len(all_articles))
-    print("🔎 Will filter and send up to 20 posts this cycle")
+    print(f"🔎 Will filter and send up to {MAX_POSTS_PER_CYCLE} posts this cycle")
 
     # ✅ APPLY 24h FILTER FIRST
     fresh_articles = filter_recent_articles(all_articles)
@@ -176,13 +235,25 @@ async def run_pipeline():
         seen_urls.add(url)
         deduped.append(article)
 
-    filtered_articles = deduped[:50]
+    # Take the newest article from each source in turn. Busy feeds (tech, India
+    # news) otherwise fill every slot and anime never gets a turn.
+    by_source: dict[str, list] = {}
+    for article in deduped:
+        by_source.setdefault(article.get("source", ""), []).append(article)
+    interleaved = []
+    while any(by_source.values()):
+        for queue in by_source.values():
+            if queue:
+                interleaved.append(queue.pop(0))
+
+    filtered_articles = interleaved[:50]
 
     sent_count = 0
+    sent_per_account: dict[str, int] = {}
 
     for article in filtered_articles:
 
-        if sent_count >= 20:
+        if sent_count >= MAX_POSTS_PER_CYCLE:
             break
 
         title       = article.get("title", "")
@@ -206,6 +277,15 @@ async def run_pipeline():
 
         account = classify_account(category, title, description, article.get("source", ""))
         print(f"📬 Routed to: {account} ({category})")
+
+        # Checked before save_news, so a skipped article is not marked seen
+        # and can go out in a later cycle.
+        if account != "unrouted" and sent_per_account.get(account, 0) >= MAX_PER_ACCOUNT_PER_CYCLE:
+            print(f"⏭ {account} already has {MAX_PER_ACCOUNT_PER_CYCLE} posts this cycle")
+            continue
+        if TELEGRAM_ENABLED and account != "unrouted" and not ACCOUNT_CHAT_IDS.get(account):
+            print(f"⏭ No Telegram chat set for '{account}', keeping it for later")
+            continue
 
         saved = await save_news(article)
         if saved is None and url_seen_locally(url):
@@ -235,28 +315,26 @@ async def run_pipeline():
         if is_listicle(title):
             list_items = await extract_list_items(url, raw_html=raw_html)
             thread = await generate_listicle_thread(title, url, list_items, full_content)
-            chat_id = ACCOUNT_CHAT_IDS.get(account)
-            sent = await send_telegram_thread(thread, header="📋 " + title, chat_id=chat_id)
-            if not sent:
-                print(f"⚠️ Telegram did not accept the listicle for {account}")
-                continue
-            if saved is None:
-                remember_url_locally(url)
-            sent_count += 1
-            print(f"✅ Sent to Telegram ({sent_count}/20) to {account} as Listicle Thread")
+            sent = await deliver(account, thread, source_url=url, header="📋 " + title, title=title)
+            kind = "listicle thread"
         else:
-            tweet_text = await generate_tweet(title, url, hashtags, description, full_content=full_content, category=category)
+            tweet_text = await generate_tweet(
+                title, url, hashtags, description, full_content=full_content,
+                category=category, account=account, include_link=x_poster.INCLUDE_LINKS,
+            )
             await asyncio.sleep(2)
             print("📝 Tweet Preview:\n", tweet_text)
-            chat_id = ACCOUNT_CHAT_IDS.get(account)
-            sent = await send_telegram(tweet_text, chat_id=chat_id)
-            if not sent:
-                print(f"⚠️ Telegram did not accept the post for {account}")
-                continue
-            if saved is None:
-                remember_url_locally(url)
-            sent_count += 1
-            print(f"✅ Sent to Telegram ({sent_count}/20) to {account}")
+            sent = await deliver(account, [tweet_text], source_url=url, title=title)
+            kind = "post"
+
+        if not sent:
+            print(f"⚠️ Could not deliver the {kind} for {account}")
+            continue
+        if saved is None:
+            remember_url_locally(url)
+        sent_count += 1
+        sent_per_account[account] = sent_per_account.get(account, 0) + 1
+        print(f"✅ Delivered {kind} ({sent_count}/{MAX_POSTS_PER_CYCLE}) to {account}")
 
         # ── Trend tracking + deep-dive trigger (Lane B) ─────────────────────
         # Runs alongside the plain news tweet above (Lane A) — doesn't block it.
@@ -280,3 +358,4 @@ async def run_pipeline():
         await asyncio.sleep(2)
 
     print(f"\n✅ Pipeline Completed — {sent_count} tweets sent")
+    return sent_count

@@ -66,7 +66,9 @@ async def classify_and_extract(title: str, description: str = "") -> dict:
         "Category rules: Categorize it into EXACTLY ONE of the categories. "
         "If it is a video game, output 'Games'. If it is an anime series or movie, output 'Anime'. "
         "If it is a live-action film, output 'Movies'. If it is a live-action series, output 'TV Shows'. "
-        "If it is a manga comic, output 'Manga'. If it is programming/software/tech industry news, output 'Tech'.\n"
+        "If it is a manga comic, output 'Manga'. If it is programming/software/tech industry news, output 'Tech'. "
+        "Business news about studios, film or TV productions, or AI and technology used to make films or shows "
+        "is 'Movies' or 'TV Shows', not 'Tech'.\n"
         "Entity rules: Extract 1-4 short strings — specific character names, "
         "franchise crossovers, matchups, or plot beats that fans would search "
         "or discuss. Prefer specific over generic: 'Thor vs Doctor Doom' is "
@@ -203,76 +205,192 @@ def _trim_to_sentence(body: str, limit: int) -> str:
     return cut.strip()
 
 
+# Who reads each account, and how it talks.
+ACCOUNT_VOICES = {
+    "anime": (
+        "anime and manga fans. Talk like a fan who has watched everything: studios, "
+        "seasons, power scaling, adaptation quality, fan wars between series"
+    ),
+    "hollywood": (
+        "Hollywood movie and TV fans. Talk like a film-Twitter regular: box office, "
+        "casting, franchises, directors, streaming wars"
+    ),
+    "indian": (
+        "Indian cinema fans across Bollywood, Tollywood, Kollywood and Mollywood. "
+        "Talk like an Indian film-Twitter regular: box office numbers, star power, "
+        "remakes, pan-India releases, OTT. Common Hindi words are fine if natural"
+    ),
+    "dev": (
+        "software developers and tech people. Talk like a senior engineer with strong "
+        "opinions: tools, AI, frameworks, layoffs, big-tech decisions, developer experience"
+    ),
+    "india_news": (
+        "Indians who follow current affairs. Talk like a sharp, fair commentator on "
+        "policy, economy, infrastructure, sports and civic life"
+    ),
+}
+
+# Each style is built to earn replies and quote posts, not only likes.
+TWEET_STYLES = {
+    "hot_take": (
+        "A confident, debatable opinion about this news that many fans will disagree with. "
+        "State the fact, then take a clear side in one punchy line."
+    ),
+    "debate_question": (
+        "State the fact, then ask a sharp either/or or 'who is right' question that people "
+        "cannot resist answering. The question must be specific to this news."
+    ),
+    "unpopular_opinion": (
+        "Start with 'Unpopular opinion:' and give a contrarian but defensible take tied to "
+        "this news. One line of reasoning."
+    ),
+    "prediction": (
+        "State the fact, then make a bold, specific prediction about what happens next "
+        "(box office, ratings, sales, the next season, the fallout). Invite people to "
+        "bookmark it or say you are wrong."
+    ),
+    "news_hook": (
+        "Lead with the single most surprising fact, then add one more fact, then end with "
+        "a short question fans will want to answer."
+    ),
+}
+
+# India news stays debate-worthy without inflaming identity groups.
+STYLE_WEIGHTS = {
+    "india_news": {"debate_question": 4, "news_hook": 3, "prediction": 2, "hot_take": 1},
+}
+DEFAULT_STYLE_WEIGHTS = {
+    "hot_take": 3, "debate_question": 3, "unpopular_opinion": 2, "prediction": 1, "news_hook": 2,
+}
+
+GUARDRAILS = (
+    "Hard limits, because breaking them gets the account limited or suspended:\n"
+    "- Every fact must come from the source. Opinions must read as opinions.\n"
+    "- Only name films, shows, people, studios, or products that appear in the source. "
+    "Never bring in an outside title to compare with.\n"
+    "- Do not mention a year unless the source gives it.\n"
+    "- Never invent quotes, numbers, dates, deaths, arrests, leaks, or reactions.\n"
+    "- No attacks on religion, caste, region, race, gender, or anyone's body or family.\n"
+    "- Mock decisions, films, shows, tools, and takes. Never private people.\n"
+)
+
+
+_COMMON_CAPS = {
+    "i", "ai", "ott", "x", "ok", "tv", "us", "uk", "ceo", "gst", "ipo", "ipos",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "january", "february", "march", "april", "may", "june", "july", "august",
+    "september", "october", "november", "december",
+}
+_NAME_RE = re.compile(r"(?<![.!?:\n]\s)(?<!^)\b([A-Z][\w'’\-]+)")
+
+
+def outside_names(body: str, source_text: str) -> list[str]:
+    """
+    Capitalized words inside a sentence that the source never mentions.
+    These are usually outside titles the model brought in to compare with
+    ("a smarter play than Frieren"), which the article does not support.
+    """
+    source = source_text.lower()
+    found = []
+    for line in body.splitlines():
+        for match in _NAME_RE.finditer(line.strip()):
+            word = re.sub(r"['’]s$", "", match.group(1)).strip("-’'")
+            key = word.lower()
+            if len(key) < 3 or key in _COMMON_CAPS:
+                continue
+            if not re.search(r"\b" + re.escape(key) + r"\b", source) and word not in found:
+                found.append(word)
+    return found
+
+
+def pick_style(account: str) -> str:
+    import random
+    weights = STYLE_WEIGHTS.get(account, DEFAULT_STYLE_WEIGHTS)
+    styles = list(weights)
+    return random.choices(styles, weights=[weights[s] for s in styles], k=1)[0]
+
+
 async def generate_tweet(title: str, url: str, hashtags: str,
                          description: str = "", full_content: str = "",
-                         category: str = "") -> str:
+                         category: str = "", account: str = "",
+                         style: str = "", include_link: bool = False) -> str:
     """
-    Drafts one X post that can be copied straight out of Telegram.
+    Drafts one X post built to make people stop and reply.
 
     Shape:
-      Specific hook
+      Hook line
 
-      One concrete fact
+      The take, question, or prediction
 
       #OneSpecificTag
-      source_url
+      [source_url only when include_link is on]
 
-    X counts the link as 23 characters, so the hook is not crushed by a long URL.
+    Links are off by default: X shows link posts to fewer people, and the API
+    bills a post with a URL at a much higher rate. Telegram shows the source
+    as a button instead.
     """
     hashtags = (hashtags or "").strip()
-    separator = 3 if hashtags else 2  # blank line, plus the line break before the url
-    tag_weight = len(hashtags) + (1 if hashtags else 0)
-    max_body_len = min(220, X_LIMIT - X_URL_WEIGHT - tag_weight - separator)
-    max_body_len = max(80, max_body_len)
+    tag_weight = len(hashtags) + 2 if hashtags else 0
+    link_weight = X_URL_WEIGHT + 1 if include_link else 0
+    max_body_len = max(100, min(240, X_LIMIT - tag_weight - link_weight))
 
-    audience = {
-        "Anime": "anime fans",
-        "Manga": "manga readers",
-        "Movies": "movie fans",
-        "TV Shows": "TV fans",
-        "Games": "people who play games",
-        "Tech": "developers",
-    }.get(category, "fans")
+    voice = ACCOUNT_VOICES.get(account) or ACCOUNT_VOICES["hollywood"]
+    style = style if style in TWEET_STYLES else pick_style(account)
 
+    from datetime import date
     system_prompt = (
-        f"You write posts for an X account followed by {audience}. "
-        "The reader should understand the news in two seconds and want to reply.\n"
-        "STRICT RULES:\n"
-        f"1. Output at most {max_body_len} characters.\n"
-        "2. Line 1 is a hook: the single most specific fact, name, number, or date. "
-        "It must be true to the article. Do not restate the headline as a label.\n"
-        "3. Then a blank line, then one short sentence that adds a new fact. Do not restate the hook.\n"
-        "4. Use a name, title, date, or number from the source. Never be vague.\n"
-        "5. Complete sentences only. Do not use em dashes, hashtags, URLs, or emojis.\n"
-        "6. Do not start with Breaking, Just in, Exciting, Wow, or Source.\n"
-        "7. Do not invent quotes, dates, or reactions.\n"
-        "8. If space is tight, keep the hook and one sentence.\n"
-        "Example shape, do not copy this topic:\n"
-        "Sony just showed a black-and-red Spider-Man suit with no web pattern.\n\n"
-        "The photos are from the New York set, and the studio has not confirmed the plot."
+        f"Today is {date.today():%d %B %Y}. "
+        f"You run a fast-growing X account followed by {voice}.\n"
+        "Goal: the reader stops scrolling, gets the news in two seconds, and feels they "
+        "must reply, quote, or argue.\n"
+        f"Style for this post: {TWEET_STYLES[style]}\n\n"
+        "Rules:\n"
+        f"1. Output at most {max_body_len} characters, only the post text.\n"
+        "2. Line 1 is the hook: a specific name, number, or fact. Never a vague label.\n"
+        "3. A blank line, then the take, question, or prediction.\n"
+        "4. Sound like a person, not a news wire. Short sentences. Contractions are fine.\n"
+        "5. No hashtags, URLs, em dashes, or 'Breaking', 'Just in', 'Exciting', 'Wow'.\n"
+        "6. At most one emoji, only if it adds punch.\n"
+        "7. Do not write 'Thoughts?' or 'What do you think?'. Ask something specific.\n"
+        + GUARDRAILS
     )
 
     context = full_content[:2000] if full_content else description[:500]
     user_prompt = (
         f"Title: {title}\n\n"
         f"Source details: {context or 'None beyond the title.'}\n\n"
-        f"Write the post body. Max {max_body_len} characters."
+        f"Write the post. Max {max_body_len} characters."
     )
 
-    body = _clean_tweet_body(await _groq_chat(system_prompt, user_prompt, max_tokens=180))
+    body = _clean_tweet_body(await _groq_chat(system_prompt, user_prompt, max_tokens=220))
+
+    # Names the article never mentions: rewrite once, then fall back to a plain hook.
+    source_text = f"{title}\n{context}"
+    extra = outside_names(body, source_text) if body else []
+    if extra:
+        print(f"🔁 Post named things not in the source ({', '.join(extra)}), rewriting")
+        retry_prompt = (
+            f"{user_prompt}\n\nDo not mention {', '.join(extra)}. "
+            "Use only names that appear in the title or source details."
+        )
+        body = _clean_tweet_body(await _groq_chat(system_prompt, retry_prompt, max_tokens=220))
+        if body and outside_names(body, source_text) and style != "news_hook":
+            return await generate_tweet(title, url, hashtags, description, full_content,
+                                        category, account, "news_hook", include_link)
 
     if not body:
         body = title if len(title) <= max_body_len else title[:max_body_len].rsplit(" ", 1)[0]
 
     body = _shape_for_x(_trim_to_sentence(body, max_body_len))
 
-    if hashtags:
-        tweet = f"{body}\n\n{hashtags}\n{url}"
-    else:
-        tweet = f"{body}\n\n{url}"
+    parts = [body]
+    tail = "\n".join(p for p in [hashtags, url if include_link else ""] if p)
+    if tail:
+        parts.append(tail)
+    tweet = "\n\n".join(parts)
 
-    x_count = len(body) + separator + tag_weight + X_URL_WEIGHT
-    print(f"📏 Body: {len(body)} chars | Hashtags: {tag_weight} | X-weighted total: {x_count}")
+    x_count = len(body) + tag_weight + link_weight
+    print(f"📏 Style: {style} | Body: {len(body)} chars | X-weighted total: {x_count}")
     return tweet
 
 
@@ -302,7 +420,9 @@ async def generate_deepdive_thread(topic: str, article_title: str, article_url: 
         "4. Tweet 1 opens with one specific fact a fan would reply to, then why it matters. No 'Breaking' label.\n"
         "5. Tweet 2 = a theory or connection fans are making (from Reddit context), in your own words.\n"
         "6. Tweet 3 (if used) = relevant history/lore tying it together, in your own words.\n"
-        "7. Return ONLY a JSON array of strings, no prose, no markdown fences."
+        "7. The last tweet ends with a specific question that splits fans into sides.\n"
+        "8. Return ONLY a JSON array of strings, no prose, no markdown fences.\n"
+        + GUARDRAILS
     )
 
     user_prompt = (
@@ -360,11 +480,12 @@ async def generate_listicle_thread(title: str, url: str, list_items: list[str],
         "STRICT RULES:\n"
         "1. Each tweet must be 260 characters or less.\n"
         "2. Prefix each tweet with its position, e.g. '1/3 '.\n"
-        "3. Tweet 1 opens with the count and the most notable name on the list, not a generic headline.\n"
+        "3. Tweet 1 opens with the count and the most surprising placement on the list, not a generic headline.\n"
         "4. Tweet 2 = name the top 4-6 items as a compact numbered list.\n"
         "5. Tweet 3 (optional) = next batch of items, OR skip to the close if not enough items.\n"
-        "6. Final tweet = 'Full ranked list: {url}' (literally write '{url}', it will be replaced).\n"
-        "7. Return ONLY a JSON array of strings, no prose, no markdown fences."
+        "6. Final tweet = one line calling out the most arguable placement, then ask which entry is ranked wrong or what is missing.\n"
+        "7. Return ONLY a JSON array of strings, no prose, no markdown fences.\n"
+        + GUARDRAILS
     )
 
     user_prompt = (
@@ -392,10 +513,11 @@ async def generate_listicle_thread(title: str, url: str, list_items: list[str],
         single = await generate_tweet(title, url, "", description="", full_content=full_content)
         return [single]
         
-    # Replace URL placeholder and validate lengths
+    # The link goes on the last post; x_poster strips it unless X_INCLUDE_LINKS is on.
+    tweets[-1] = f"{tweets[-1]}\n{url}"
     final_tweets = []
     for t in tweets:
-        t = t.replace("{url}", url)
+        t = t.replace("{url}", "").strip()
         if len(t) > 280:
             # Fallback cut if LLM hallucinates too long
             last_space = t[:280].rfind(" ")

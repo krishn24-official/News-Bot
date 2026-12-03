@@ -1,27 +1,68 @@
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI
+import asyncio
+import hmac
+import os
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
 from app.scheduler                   import start_scheduler
-from app.services.pipeline           import run_pipeline
+from app.services.pipeline           import run_pipeline, pipeline_state
+from app.services                    import draft_store, x_poster
 from app.db                          import get_all_news, create_indexes
 
 app = FastAPI()
 
-from fastapi.middleware.cors import CORSMiddleware
-
+# The dashboard on Vercel calls this API from the browser. Extra origins can be
+# listed in FRONTEND_ORIGINS (comma separated).
+_extra_origins = [o.strip() for o in (os.getenv("FRONTEND_ORIGINS") or "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_credentials=True,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
+                   "http://localhost:8000", "http://127.0.0.1:8000"] + _extra_origins,
+    allow_origin_regex=r"https://[a-z0-9-]+\.vercel\.app",
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+DASHBOARD_PASSWORD = (os.getenv("DASHBOARD_PASSWORD") or "").strip()
 
-@app.get("/")
+ACCOUNT_LABELS = {
+    "anime": "Anime",
+    "hollywood": "Hollywood",
+    "indian": "Bollywood",
+    "dev": "Tech",
+    "india_news": "India news",
+}
+
+
+def require_key(x_dashboard_key: str = Header(default="")) -> None:
+    """Every /api route needs the dashboard password in the X-Dashboard-Key header."""
+    if not DASHBOARD_PASSWORD:
+        raise HTTPException(503, "Set DASHBOARD_PASSWORD on the server first.")
+    if not hmac.compare_digest(x_dashboard_key.encode(), DASHBOARD_PASSWORD.encode()):
+        raise HTTPException(401, "Wrong password.")
+
+
+@app.api_route("/", methods=["GET", "HEAD"])
 async def root():
     return {"status": "AI News Agent Running 🚀"}
+
+
+@app.api_route("/ping", methods=["GET", "HEAD"])
+async def ping():
+    """Public, no password: the dashboard and uptime pingers use it to wake the server."""
+    return {"status": "alive", "pipeline_running": pipeline_state["running"]}
+
+
+async def _run_pipeline_safely():
+    try:
+        await run_pipeline()
+    except Exception as e:
+        print(f"Pipeline error: {repr(e)}")
 
 
 @app.on_event("startup")
@@ -31,22 +72,26 @@ async def startup_event():
 
         # 1️⃣ Create DB indexes
         await create_indexes()
+        await draft_store.create_draft_indexes()
 
-        import asyncio
-        
         async def delayed_startup_tasks():
             # Yield control to the event loop so Uvicorn can finish booting and bind to the port
             await asyncio.sleep(3)
-            try:
-                await run_pipeline()
-            except Exception as e:
-                print(f"Pipeline error: {repr(e)}")
+            await _run_pipeline_safely()
 
-        # 2️⃣ & 3️⃣ Run initial pipelines in the background after a short delay
-        asyncio.create_task(delayed_startup_tasks())
+        # 2️⃣ Run a cycle right away. On Render's free plan this is also what
+        # catches up after the server wakes from sleep.
+        app.state.startup_run = asyncio.create_task(delayed_startup_tasks())
 
-        # 4️⃣ Start scheduler for future runs
+        # 3️⃣ Start scheduler for future runs
         start_scheduler(run_pipeline)
+
+        # 4️⃣ Optional: Telegram copies of drafts (TELEGRAM_ENABLED=true)
+        from app.services.telegram_actions import poll_telegram_buttons
+        app.state.telegram_listener = asyncio.create_task(poll_telegram_buttons())
+
+        if not DASHBOARD_PASSWORD:
+            print("⚠️ DASHBOARD_PASSWORD is not set: the dashboard API will refuse every request")
 
     except Exception as e:
         import traceback
@@ -54,19 +99,89 @@ async def startup_event():
         print(f"Error during startup: {repr(e)}")
 
 
-# ── Manual endpoints ───────────────────────────────────────────────────────────
+# ── Dashboard API (password protected) ────────────────────────────────────────
 
-@app.get("/run-now")
+@app.get("/api/status", dependencies=[Depends(require_key)])
+async def api_status():
+    accounts = [
+        {
+            "key": key,
+            "label": label,
+            "handle": x_poster.account_handle(key) if x_poster.has_credentials(key) else "",
+            "mode": x_poster.account_mode(key),
+            "posts_today": x_poster.posts_today(key),
+        }
+        for key, label in ACCOUNT_LABELS.items()
+    ]
+    return {"pipeline": pipeline_state, "accounts": accounts, "daily_cap": x_poster.DAILY_CAP}
+
+
+@app.get("/api/drafts", dependencies=[Depends(require_key)])
+async def api_drafts(account: str = "", status: str = "pending", limit: int = 100):
+    if account and account not in ACCOUNT_LABELS:
+        raise HTTPException(400, "Unknown account.")
+    if status not in {"pending", "posted", "skipped", ""}:
+        raise HTTPException(400, "Unknown status.")
+    return {"drafts": await draft_store.list_drafts(account, status, max(1, min(limit, 300)))}
+
+
+@app.post("/api/drafts/{draft_id}/skip", dependencies=[Depends(require_key)])
+async def api_skip(draft_id: str):
+    draft = await draft_store.update_draft(draft_id, status="skipped")
+    if draft is None:
+        raise HTTPException(404, "Draft not found.")
+    return {"draft": draft}
+
+
+@app.post("/api/drafts/{draft_id}/done", dependencies=[Depends(require_key)])
+async def api_done(draft_id: str):
+    """You posted it yourself (Open in X), so mark it as posted."""
+    draft = await draft_store.update_draft(draft_id, status="posted")
+    if draft is None:
+        raise HTTPException(404, "Draft not found.")
+    return {"draft": draft}
+
+
+@app.post("/api/drafts/{draft_id}/restore", dependencies=[Depends(require_key)])
+async def api_restore(draft_id: str):
+    draft = await draft_store.update_draft(draft_id, status="pending")
+    if draft is None:
+        raise HTTPException(404, "Draft not found.")
+    return {"draft": draft}
+
+
+@app.post("/api/drafts/{draft_id}/post", dependencies=[Depends(require_key)])
+async def api_post(draft_id: str):
+    """Posts through the X API. Only works for accounts with X tokens (paid API)."""
+    draft = await draft_store.get_draft(draft_id)
+    if draft is None:
+        raise HTTPException(404, "Draft not found.")
+    if x_poster.account_mode(draft["account"]) == "off":
+        raise HTTPException(400, "This account has no X API tokens. Use Open in X instead.")
+    result = await draft_store.publish_draft(draft_id)
+    if not result["ok"]:
+        raise HTTPException(502, result["error"])
+    return result
+
+
+@app.post("/api/run", dependencies=[Depends(require_key)])
+async def api_run():
+    """Starts a cycle in the background. The dashboard watches /api/status for the end."""
+    if pipeline_state["running"]:
+        return {"started": False, "message": "A cycle is already running."}
+    app.state.manual_run = asyncio.create_task(_run_pipeline_safely())
+    return {"started": True, "message": "Cycle started."}
+
+
+# ── Older endpoints ───────────────────────────────────────────────────────────
+
+@app.get("/run-now", dependencies=[Depends(require_key)])
 async def run_now():
-    """Manually trigger news pipeline."""
+    """Manually trigger news pipeline and wait for it."""
     await run_pipeline()
     return {"message": "News pipeline executed"}
 
 
-@app.get("/news")
+@app.get("/news", dependencies=[Depends(require_key)])
 async def get_news():
     return await get_all_news()
-
-@app.get("/ping")
-async def ping():
-    return {"status": "alive"}

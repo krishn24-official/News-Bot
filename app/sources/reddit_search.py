@@ -1,18 +1,15 @@
 """
 Reddit Theory Search
 ────────────────────
-Read-only search against Reddit's public JSON endpoint (no API key/OAuth
-needed for this). Used by the trend deep-dive to pull fan theories and
+Read-only search through Reddit's official API (see reddit_api.py for the
+free setup). Used by the trend deep-dive to pull fan theories and
 discussion around a trending entity/topic.
 
-NOTE: Reddit rate-limits unauthenticated JSON requests fairly aggressively.
 Keep this to on-demand calls (triggered only when something is actually
-trending), not part of the main 3-minute polling loop.
+trending), not part of the main polling loop.
 """
 
-import httpx
-
-HEADERS = {"User-Agent": "ai-news-agent-trend-bot/1.0"}
+from app.sources.reddit_api import reddit_get
 
 # Rough per-category subreddit hints — extend as you like.
 CATEGORY_SUBREDDITS = {
@@ -28,46 +25,35 @@ async def search_reddit_theories(query: str, category: str = "", limit: int = 5)
     """
     Returns a list of {title, snippet, subreddit, permalink, score}
     for posts matching `query`, biased toward category-relevant subs.
+    Empty when Reddit is not configured or does not answer.
     """
     subs = CATEGORY_SUBREDDITS.get(category, [])
     results = []
 
-    async with httpx.AsyncClient(timeout=15, headers=HEADERS) as client:
-        search_targets = subs if subs else [None]
+    for sub in subs or [None]:
+        if sub:
+            path = f"/r/{sub}/search"
+            params = {"q": query, "restrict_sr": "1", "sort": "top", "t": "week", "limit": limit}
+        else:
+            path = "/search"
+            params = {"q": query, "sort": "top", "t": "week", "limit": limit}
 
-        for sub in search_targets:
-            try:
-                if sub:
-                    url = f"https://www.reddit.com/r/{sub}/search.json"
-                    params = {"q": query, "restrict_sr": "1", "sort": "top",
-                              "t": "week", "limit": limit}
-                else:
-                    url = "https://www.reddit.com/search.json"
-                    params = {"q": query, "sort": "top", "t": "week", "limit": limit}
+        data = await reddit_get(path, params)
+        if not data:
+            continue
 
-                resp = await client.get(url, params=params)
-                if resp.status_code != 200:
-                    print(f"⚠️ Reddit search error ({resp.status_code}) for '{query}' in r/{sub}")
-                    continue
-
-                data = resp.json()
-                for child in data.get("data", {}).get("children", []):
-                    post = child.get("data", {})
-                    title = post.get("title", "")
-                    selftext = (post.get("selftext") or "")[:280]
-                    if not title:
-                        continue
-                    results.append({
-                        "title":      title,
-                        "snippet":    selftext,
-                        "subreddit":  post.get("subreddit", sub or ""),
-                        "permalink":  f"https://reddit.com{post.get('permalink', '')}",
-                        "score":      post.get("score", 0),
-                    })
-
-            except Exception as e:
-                print(f"⚠️ Reddit search failed for '{query}' in r/{sub}: {e}")
+        for child in data.get("data", {}).get("children", []):
+            post = child.get("data", {})
+            title = post.get("title", "")
+            if not title:
                 continue
+            results.append({
+                "title":      title,
+                "snippet":    (post.get("selftext") or "")[:280],
+                "subreddit":  post.get("subreddit", sub or ""),
+                "permalink":  f"https://reddit.com{post.get('permalink', '')}",
+                "score":      post.get("score", 0),
+            })
 
     # Highest-scored discussion first, cap total results
     results.sort(key=lambda r: r.get("score", 0), reverse=True)
