@@ -133,3 +133,27 @@ details label { margin-top: 8px; }
   .top-actions .btn { padding: 8px 12px; }
   .actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* Posting plan */
+.plan {
+  display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 14px;
+}
+.plan-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; }
+.plan-now { color: var(--good); font-weight: 600; }
+
+/* Badges */
+.card-head { flex-wrap: wrap; }
+.badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .03em; }
+.badge.pick { background: rgba(34, 197, 94, .15); color: var(--good); }
+.badge.stale { background: rgba(245, 158, 11, .15); color: var(--warn); }
+.card-head .account { margin-right: auto; }
+
+/* Article picture */
+.shot { margin: 0 0 10px; }
+.shot img {
+  display: block; width: 100%; max-height: 360px; object-fit: cover;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
+}
+.shot-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.shot-actions .btn { min-height: 34px; padding: 6px 12px; font-size: 13px; }

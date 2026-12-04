@@ -9,9 +9,15 @@ Per account (ACCOUNT is ANIME, HOLLYWOOD, INDIAN, DEV, INDIA_NEWS):
   X_HANDLE_<ACCOUNT>        shown on the Telegram button, e.g. Aniverse_007
   X_MODE_<ACCOUNT>          off | approve | auto   (default: approve when tokens exist)
 
+  X_HASHTAGS_<ACCOUNT>      true to add a hashtag to this account's posts
+
 Global:
-  X_DAILY_CAP               max posts per account per UTC day (default 12)
-  X_MIN_GAP_MINUTES         auto mode waits this long between posts (default 45)
+  X_DAILY_CAP               hard max of API posts per account per UTC day
+                            (default: X_POSTS_PER_DAY, which is 4)
+  X_MIN_GAP_MINUTES         minutes between posts (default 150, see post_plan)
+  X_HASHTAGS                true to add hashtags on every account (default false).
+                            X's ranking does not use hashtags, and stacks of
+                            them look like spam.
   X_INCLUDE_LINKS           true to keep source links in posts (default false).
                             X shows link posts to fewer people and bills them
                             at a much higher rate than plain posts.
@@ -25,11 +31,12 @@ import threading
 from datetime import datetime, timezone
 
 from app.config import TWITTER_API_KEY, TWITTER_API_SECRET
+from app.services import post_plan
 
 ACCOUNTS = ["anime", "hollywood", "indian", "dev", "india_news"]
 
-DAILY_CAP = int(os.getenv("X_DAILY_CAP", "12"))
-MIN_GAP_MINUTES = int(os.getenv("X_MIN_GAP_MINUTES", "45"))
+DAILY_CAP = int(os.getenv("X_DAILY_CAP") or post_plan.POSTS_PER_DAY)
+MIN_GAP_MINUTES = post_plan.MIN_GAP_MINUTES
 INCLUDE_LINKS = os.getenv("X_INCLUDE_LINKS", "false").strip().lower() == "true"
 
 _STATE_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "data", "x_post_log.json")
@@ -56,6 +63,11 @@ def account_mode(account: str) -> str:
         return "off"
     mode = _env("X_MODE", account).lower()
     return mode if mode in {"off", "approve", "auto"} else "approve"
+
+
+def hashtags_enabled(account: str) -> bool:
+    value = _env("X_HASHTAGS", account) or os.getenv("X_HASHTAGS", "")
+    return value.strip().lower() == "true"
 
 
 def account_handle(account: str) -> str:
@@ -131,6 +143,8 @@ def can_autopost(account: str) -> tuple[bool, str]:
     gap = minutes_since_last_post(account)
     if gap < MIN_GAP_MINUTES:
         return False, f"last post was {gap:.0f} min ago (gap is {MIN_GAP_MINUTES})"
+    if not post_plan.in_window(account):
+        return False, "outside this account's posting hours"
     return True, ""
 
 

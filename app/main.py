@@ -3,14 +3,19 @@ load_dotenv()
 
 import asyncio
 import hmac
+import ipaddress
 import os
+import socket
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urljoin, urlparse
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.scheduler                   import start_scheduler
 from app.services.pipeline           import run_pipeline, pipeline_state
-from app.services                    import draft_store, x_poster
+from app.services                    import draft_store, x_poster, post_plan
 from app.db                          import get_all_news, create_indexes
 
 app = FastAPI()
@@ -101,17 +106,26 @@ async def startup_event():
 
 # ── Dashboard API (password protected) ────────────────────────────────────────
 
+async def _account_plan(account: str) -> dict:
+    since = datetime.now(timezone.utc) - timedelta(hours=30)
+    recent = await draft_store.recent_drafts(account, since)
+    posted = [t for t in (draft_store.posted_time(d) for d in recent) if t]
+    return post_plan.plan(account, posted)
+
+
 @app.get("/api/status", dependencies=[Depends(require_key)])
 async def api_status():
+    plans = await asyncio.gather(*(_account_plan(key) for key in ACCOUNT_LABELS))
     accounts = [
         {
             "key": key,
             "label": label,
             "handle": x_poster.account_handle(key) if x_poster.has_credentials(key) else "",
             "mode": x_poster.account_mode(key),
-            "posts_today": x_poster.posts_today(key),
+            "posts_today": plan["posts_today"],
+            "plan": plan,
         }
-        for key, label in ACCOUNT_LABELS.items()
+        for (key, label), plan in zip(ACCOUNT_LABELS.items(), plans)
     ]
     return {"pipeline": pipeline_state, "accounts": accounts, "daily_cap": x_poster.DAILY_CAP}
 
@@ -122,7 +136,86 @@ async def api_drafts(account: str = "", status: str = "pending", limit: int = 10
         raise HTTPException(400, "Unknown account.")
     if status not in {"pending", "posted", "skipped", ""}:
         raise HTTPException(400, "Unknown status.")
-    return {"drafts": await draft_store.list_drafts(account, status, max(1, min(limit, 300)))}
+    drafts = await draft_store.list_drafts(account, status, max(1, min(limit, 300)))
+    if status != "pending":
+        return {"drafts": drafts}
+
+    # Best first. The top few per account (as many as are left to post
+    # today) are marked as picks; old drafts sink and are marked stale.
+    now = datetime.now(timezone.utc)
+    for d in drafts:
+        d["rank"] = round(post_plan.rank(d, now), 1)
+        d["stale"] = post_plan.is_stale(d, now)
+        d["pick"] = False
+    drafts.sort(key=lambda d: (d["stale"], -d["rank"]))
+    remaining = {}
+    for key in {d["account"] for d in drafts}:
+        remaining[key] = (await _account_plan(key))["remaining_today"]
+    for d in drafts:
+        if not d["stale"] and remaining.get(d["account"], 0) > 0:
+            d["pick"] = True
+            remaining[d["account"]] -= 1
+    return {"drafts": drafts}
+
+
+# ── Draft images ──────────────────────────────────────────────────────────────
+# Browsers cannot copy or share a picture from another site, so the dashboard
+# loads it through here. Only a draft's own image is served, never any URL,
+# and only from public addresses.
+
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+
+
+def _public_host(url: str) -> bool:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, parsed.port or None, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    return all(ipaddress.ip_address(info[4][0]).is_global for info in infos)
+
+
+async def _fetch_image(url: str) -> tuple[bytes, str]:
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                             "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+        for _ in range(4):
+            if not await asyncio.to_thread(_public_host, url):
+                raise HTTPException(400, "Image address is not allowed.")
+            async with client.stream("GET", url, headers=headers) as res:
+                if res.is_redirect:
+                    url = urljoin(url, res.headers.get("location", ""))
+                    continue
+                if res.status_code != 200:
+                    raise HTTPException(502, f"Image site answered {res.status_code}.")
+                kind = res.headers.get("content-type", "").split(";")[0].strip().lower()
+                if not kind.startswith("image/") or kind == "image/svg+xml":
+                    raise HTTPException(502, "That link is not a picture.")
+                data = bytearray()
+                async for chunk in res.aiter_bytes():
+                    data.extend(chunk)
+                    if len(data) > MAX_IMAGE_BYTES:
+                        raise HTTPException(502, "Image is too large.")
+                return bytes(data), kind
+    raise HTTPException(502, "Too many redirects.")
+
+
+@app.get("/img/{draft_id}")
+async def draft_image(draft_id: str):
+    """
+    No password, so <img> tags can load it: draft ids are random, and the
+    picture is the article's own public share image.
+    """
+    draft = await draft_store.get_draft(draft_id)
+    if not draft or not draft.get("image_url"):
+        raise HTTPException(404, "No image for this draft.")
+    data, kind = await _fetch_image(draft["image_url"])
+    return Response(content=data, media_type=kind, headers={
+        "Cache-Control": "public, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @app.post("/api/drafts/{draft_id}/skip", dependencies=[Depends(require_key)])

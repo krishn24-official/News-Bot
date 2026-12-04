@@ -12,9 +12,18 @@ const ACCOUNTS = [
 ];
 const LABEL = Object.fromEntries(ACCOUNTS.map(a => [a.key, a.label]));
 
+// Opened from this computer (local testing): talk to the local backend.
+const IS_LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
+const DEFAULT_URL = (IS_LOCAL ? "http://localhost:8000" : window.BACKEND_URL || "").replace(/\/+$/, "");
 const store = {
-  get url() { return (localStorage.getItem("backendUrl") || window.BACKEND_URL || "").replace(/\/+$/, ""); },
-  set url(v) { localStorage.setItem("backendUrl", v.replace(/\/+$/, "")); },
+  // A server address typed on the sign-in screen wins over config.js. If it
+  // stops answering (an old localhost address, say), wakeServer() drops it.
+  get url() { return (localStorage.getItem("backendUrl") || DEFAULT_URL).replace(/\/+$/, ""); },
+  set url(v) {
+    v = (v || "").replace(/\/+$/, "");
+    if (!v || v === DEFAULT_URL) localStorage.removeItem("backendUrl");
+    else localStorage.setItem("backendUrl", v);
+  },
   get key() { return localStorage.getItem("dashKey") || ""; },
   set key(v) { v ? localStorage.setItem("dashKey", v) : localStorage.removeItem("dashKey"); },
 };
@@ -45,7 +54,7 @@ async function api(path, { method = "GET", timeout = 20000 } = {}) {
     const body = await res.json().catch(() => ({}));
     if (res.status === 401) {
       store.key = "";
-      showLogin("Wrong password.");
+      showLogin(`Wrong password for ${store.url}`);
       throw new Error("Wrong password.");
     }
     if (!res.ok) throw new Error(body.detail || `Server error ${res.status}`);
@@ -66,17 +75,32 @@ function setServer(status, text) {
   state.online = status === "online";
 }
 
+async function ping(url) {
+  try {
+    const res = await fetch(url + "/ping", { signal: AbortSignal.timeout(30000), cache: "no-store" });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function wakeServer() {
   setServer("waking", "Waking the server… free servers sleep when idle, this can take up to a minute.");
   const started = Date.now();
+  let tries = 0;
   while (Date.now() - started < 180000) {
-    try {
-      const res = await fetch(store.url + "/ping", { signal: AbortSignal.timeout(30000) });
-      if (res.ok) {
-        setServer("online", "Online");
-        return true;
-      }
-    } catch (_) { /* still asleep */ }
+    if (await ping(store.url)) {
+      setServer("online", "Online");
+      return true;
+    }
+    tries++;
+    // A saved address that never answers (often an old localhost one from
+    // testing) would leave this page stuck. Fall back to the one in config.js.
+    if (tries >= 2 && DEFAULT_URL && store.url !== DEFAULT_URL) {
+      console.warn("Saved server address not answering, switching to", DEFAULT_URL);
+      store.url = DEFAULT_URL;
+      continue;
+    }
     await new Promise(r => setTimeout(r, 4000));
   }
   setServer("offline", "The server did not answer. Check the backend URL, or open it once in a new tab.");
@@ -178,6 +202,14 @@ function renderCard(d) {
   titleEl.textContent = heading;
   titleEl.hidden = !heading;
 
+  if (d.status === "pending") {
+    const time = card.querySelector(".time");
+    if (d.pick) time.before(el("span", { class: "badge pick", text: "Best pick", title: "Among today's strongest drafts for this account" }));
+    if (d.stale) time.before(el("span", { class: "badge stale", text: "Old", title: "Past its first hours. X stops showing posts older than 48 h." }));
+  }
+
+  if (d.image_url) card.querySelector(".title").after(renderImage(d));
+
   const total = d.tweets.length;
   const parts = card.querySelector(".parts");
   d.tweets.forEach((text, i) => {
@@ -197,10 +229,15 @@ function renderCard(d) {
 
   if (d.status === "pending") {
     const openLabel = total > 1 ? `Open 1/${total} in X` : "Open in X";
+    const plan = acct.plan;
     actions.append(
       el("a", {
         class: "btn primary", href: intentUrl(d.tweets[0]), target: "_blank", rel: "noopener",
-        onclick: () => toast(total > 1 ? "Post part 1, then reply with the next parts. Tap Done after." : "Tap Post in X, then Done here."),
+        onclick: () => {
+          if (plan && !plan.post_now) toast(`Heads up: ${plan.reason} Best next time: ${clock(plan.next_slot_at)}.`, 6000);
+          else if (d.image_url) toast("Copy the image first, then paste it into the X post (Ctrl+V). Tap Done after.", 6000);
+          else toast(total > 1 ? "Post part 1, then reply with the next parts. Tap Done after." : "Tap Post in X, then Done here.");
+        },
       }, [openLabel]),
       el("button", { class: "btn good", onclick: () => act(d, "done", "Marked as posted") }, ["Done"]),
       el("button", { class: "btn danger", onclick: () => act(d, "skip", "Skipped") }, ["Skip"]),
@@ -223,21 +260,149 @@ function renderCard(d) {
   return card;
 }
 
+// ── Images ──────────────────────────────────────────────────────────────────
+// Pictures come through the backend (/img/<id>): a browser cannot copy or
+// share a picture straight from another site.
+
+function imageUrl(d) {
+  return `${store.url}/img/${encodeURIComponent(d.id)}`;
+}
+
+function renderImage(d) {
+  const wrap = el("figure", { class: "shot" });
+  const img = el("img", { src: imageUrl(d), alt: "Article picture", loading: "lazy", decoding: "async" });
+  img.addEventListener("error", () => wrap.remove());
+
+  const buttons = el("div", { class: "shot-actions" }, [
+    el("button", { class: "btn", onclick: () => copyImage(d) }, ["Copy image"]),
+    el("button", { class: "btn", onclick: () => saveImage(d) }, ["Save"]),
+  ]);
+  if (canShareFiles()) {
+    buttons.prepend(el("button", { class: "btn primary", onclick: () => shareDraft(d) }, ["Share to X"]));
+  }
+  wrap.append(img, buttons);
+  return wrap;
+}
+
+async function imageBlob(d) {
+  const res = await fetch(imageUrl(d));
+  if (!res.ok) throw new Error("Could not load the picture.");
+  return res.blob();
+}
+
+// Clipboards take PNG only, so other formats are redrawn as PNG first.
+async function toPng(blob) {
+  if (blob.type === "image/png") return blob;
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d").drawImage(bitmap, 0, 0);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error("Could not convert the picture."))), "image/png"));
+}
+
+async function copyImage(d) {
+  if (!window.ClipboardItem || !navigator.clipboard?.write) {
+    toast("This browser cannot copy pictures. Use Save instead.");
+    return;
+  }
+  try {
+    // Passing a promise keeps Safari happy: the copy must start inside the tap.
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": imageBlob(d).then(toPng) })]);
+    toast("Image copied. Paste it into your X post.");
+  } catch (e) {
+    toast("Copy failed. Use Save, then add the picture in X.");
+  }
+}
+
+function fileName(d, blob) {
+  const ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg").replace(/[^a-z0-9]/g, "");
+  return `${d.account}-${d.id}.${ext}`;
+}
+
+async function saveImage(d) {
+  try {
+    const blob = await imageBlob(d);
+    const link = el("a", { href: URL.createObjectURL(blob), download: fileName(d, blob) });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function canShareFiles() {
+  try {
+    const probe = new File([""], "x.png", { type: "image/png" });
+    return !!navigator.canShare && navigator.canShare({ files: [probe] }) && matchMedia("(pointer: coarse)").matches;
+  } catch (_) {
+    return false;
+  }
+}
+
+// Phones: one tap opens the share sheet with the picture and the text, and X
+// opens with both in the post.
+async function shareDraft(d) {
+  try {
+    const blob = await imageBlob(d);
+    const file = new File([blob], fileName(d, blob), { type: blob.type });
+    // Some apps drop the text when a picture is shared, so it is copied too.
+    await navigator.clipboard.writeText(d.tweets[0]).catch(() => {});
+    await navigator.share({ files: [file], text: d.tweets[0] });
+    toast("If the text is missing in X, paste it: it is on your clipboard.", 5000);
+  } catch (e) {
+    if (e.name !== "AbortError") toast("Sharing failed. Use Copy and Save instead.");
+  }
+}
+
+// ── Posting plan ────────────────────────────────────────────────────────────
+
+function clock(iso) {
+  const when = new Date(iso);
+  const sameDay = when.toDateString() === new Date().toDateString();
+  const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return sameDay ? time : `${when.toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+
+function renderPlan() {
+  const box = $("#plan");
+  const keys = state.account ? [state.account] : ACCOUNTS.map(a => a.key).filter(Boolean);
+  const rows = keys
+    .map(k => [k, (state.accounts[k] || {}).plan])
+    .filter(([, plan]) => plan)
+    .map(([k, plan]) => {
+      const status = plan.post_now
+        ? el("span", { class: "plan-now", text: "Good time to post" })
+        : el("span", { class: "muted", text: `Next: ${clock(plan.next_slot_at)}` });
+      return el("div", { class: "plan-row", title: plan.reason || `Best hours (IST): ${plan.windows.join(", ")}` }, [
+        el("strong", { text: LABEL[k] }),
+        el("span", { class: "muted", text: `${plan.posts_today}/${plan.per_day} today` }),
+        status,
+      ]);
+    });
+  box.replaceChildren(...rows);
+  box.hidden = state.status !== "pending" || !rows.length;
+}
+
 function render() {
   renderTabs();
   renderBanner();
+  renderPlan();
   renderList();
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────
 
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 3200) {
   const t = $("#toast");
   t.textContent = text;
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
 async function copy(text) {
@@ -255,6 +420,8 @@ async function act(draft, action, message) {
     state.drafts = state.drafts.filter(d => d.id !== draft.id);
     render();
     toast(message);
+    // Posting changes the plan (next slot, best picks), so reload it.
+    if (action === "done") refresh();
   } catch (e) {
     toast(e.message);
   }

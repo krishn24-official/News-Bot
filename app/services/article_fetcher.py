@@ -1,4 +1,8 @@
 import asyncio
+import html as html_lib
+import re
+from urllib.parse import urljoin
+
 import httpx
 import trafilatura
 
@@ -10,7 +14,7 @@ async def fetch_html(url: str, timeout: float = 8.0) -> str:
     if not url:
         return ""
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             }
@@ -50,3 +54,49 @@ async def fetch_full_article(url: str, timeout: float = 8.0, html_content: str =
     except Exception as e:
         print(f"⚠️ Full-article extraction failed for {url}: {e}")
         return ""
+
+
+_META_RE = re.compile(r"<meta\b[^>]*>", re.I)
+_ATTR_RE = re.compile(r"""([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+
+def _meta_tags(html_content: str) -> dict[str, str]:
+    """name/property -> content, first one wins. Attribute order does not matter."""
+    found: dict[str, str] = {}
+    for tag in _META_RE.findall(html_content[:300_000]):
+        attrs = {m.group(1).lower(): m.group(2) if m.group(2) is not None else m.group(3)
+                 for m in _ATTR_RE.finditer(tag)}
+        key = (attrs.get("property") or attrs.get("name") or "").lower()
+        value = attrs.get("content")
+        if key and value and key not in found:
+            found[key] = html_lib.unescape(value).strip()
+    return found
+
+
+_YOUTUBE_ID_RE = re.compile(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/)|youtu\.be/)([\w-]{11})")
+
+
+def extract_image(html_content: str, page_url: str = "") -> str:
+    """The article's share image (og:image, then twitter:image). "" if none."""
+    # YouTube pages often fail to load for bots, but every video has a thumbnail.
+    video = _YOUTUBE_ID_RE.search(page_url or "")
+    if video:
+        return f"https://i.ytimg.com/vi/{video.group(1)}/hqdefault.jpg"
+    if not html_content:
+        return ""
+    meta = _meta_tags(html_content)
+    for key in ("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"):
+        url = meta.get(key, "")
+        if url:
+            url = urljoin(page_url, url) if page_url else url
+            if url.startswith("http"):
+                return url
+    return ""
+
+
+def extract_summary(html_content: str) -> str:
+    """og:description / meta description, for pages trafilatura cannot read."""
+    if not html_content:
+        return ""
+    meta = _meta_tags(html_content)
+    return meta.get("og:description") or meta.get("description") or meta.get("twitter:description") or ""

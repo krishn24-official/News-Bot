@@ -124,6 +124,24 @@ def remember_url_locally(url: str) -> None:
     _local_seen.add(url)
 
 
+async def news_seen(url: str) -> bool:
+    """
+    True when this article was handled before. Checked before any AI call:
+    classifying old articles again every cycle used up Groq's daily tokens.
+    """
+    url = normalize_article_url(url)
+    if not url:
+        return True
+    if url_seen_locally(url):
+        return True
+    if _db_down:
+        return False
+    try:
+        return await collection.find_one({"url": url}, {"_id": 1}) is not None
+    except Exception:
+        return False
+
+
 # 🔥 Save news article (skip duplicates)
 # True = saved, False = duplicate, None = database unreachable
 async def save_news(article):

@@ -7,8 +7,8 @@ MongoDB is the main store, because Render's free disk is wiped on every
 restart. When MongoDB is unreachable, drafts fall back to data/drafts.json so
 nothing is lost while the app keeps running.
 
-A draft: {id, account, tweets, header, title, source_url, status,
-          created_at, post_url}
+A draft: {id, account, tweets, header, title, source_url, image_url, score,
+          status, created_at, posted_at, post_url}
 status: pending → posting → posted, or skipped.
 """
 
@@ -36,12 +36,26 @@ def _now() -> datetime:
 
 def _public(doc: dict) -> dict:
     out = {k: v for k, v in doc.items() if k != "_id"}
-    created = out.get("created_at")
-    if isinstance(created, datetime):
-        if created.tzinfo is None:
-            created = created.replace(tzinfo=timezone.utc)
-        out["created_at"] = created.isoformat()
+    for key in ("created_at", "posted_at"):
+        value = out.get(key)
+        if isinstance(value, datetime):
+            out[key] = _aware(value).isoformat()
     return out
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _parse_time(value) -> datetime | None:
+    if isinstance(value, datetime):
+        return _aware(value)
+    if isinstance(value, str) and value:
+        try:
+            return _aware(datetime.fromisoformat(value))
+        except ValueError:
+            return None
+    return None
 
 
 # ── File fallback ────────────────────────────────────────────────────────────
@@ -79,7 +93,9 @@ def _mongo_failed(error: Exception) -> None:
 # ── Public API ───────────────────────────────────────────────────────────────
 
 async def create_draft(account: str, tweets: list[str], source_url: str = "", header: str = "",
-                       title: str = "", status: str = "pending", post_url: str = "") -> str:
+                       title: str = "", status: str = "pending", post_url: str = "",
+                       image_url: str = "", score: int = 50) -> str:
+    now = _now()
     draft = {
         "id": uuid.uuid4().hex[:12],
         "account": account,
@@ -87,9 +103,12 @@ async def create_draft(account: str, tweets: list[str], source_url: str = "", he
         "header": header,
         "title": title,
         "source_url": source_url,
+        "image_url": image_url,
+        "score": score,
         "status": status,
         "post_url": post_url,
-        "created_at": _now(),
+        "created_at": now,
+        "posted_at": now if status == "posted" else None,
     }
     if _mongo_ok:
         try:
@@ -99,7 +118,8 @@ async def create_draft(account: str, tweets: list[str], source_url: str = "", he
             _mongo_failed(e)
     with _file_lock:
         drafts = _file_load()
-        drafts[draft["id"]] = {**draft, "created_at": draft["created_at"].isoformat()}
+        drafts[draft["id"]] = {**draft, "created_at": now.isoformat(),
+                               "posted_at": now.isoformat() if status == "posted" else None}
         _file_save(drafts)
     return draft["id"]
 
@@ -134,7 +154,42 @@ async def get_draft(draft_id: str) -> dict | None:
     return _file_load().get(draft_id)
 
 
+async def recent_drafts(account: str, since: datetime, limit: int = 300) -> list[dict]:
+    """Drafts of any status for one account, created or posted after `since`."""
+    if _mongo_ok:
+        try:
+            cursor = drafts_collection.find({
+                "account": account,
+                "$or": [{"created_at": {"$gte": since}}, {"posted_at": {"$gte": since}}],
+            }).sort("created_at", -1).limit(limit)
+            return [_public(doc) async for doc in cursor]
+        except Exception as e:
+            _mongo_failed(e)
+    out = []
+    for d in _file_load().values():
+        if d.get("account") != account:
+            continue
+        created, posted = _parse_time(d.get("created_at")), _parse_time(d.get("posted_at"))
+        if (created and created >= since) or (posted and posted >= since):
+            out.append(d)
+    out.sort(key=lambda d: d["created_at"], reverse=True)
+    return out[:limit]
+
+
+def posted_time(draft: dict) -> datetime | None:
+    """When a posted draft went out. Older drafts have no posted_at."""
+    if draft.get("status") != "posted":
+        return None
+    return _parse_time(draft.get("posted_at"))
+
+
+def created_time(draft: dict) -> datetime | None:
+    return _parse_time(draft.get("created_at"))
+
+
 async def update_draft(draft_id: str, **fields) -> dict | None:
+    if fields.get("status") == "posted" and "posted_at" not in fields:
+        fields["posted_at"] = _now()
     if _mongo_ok:
         try:
             doc = await drafts_collection.find_one_and_update(
@@ -147,7 +202,9 @@ async def update_draft(draft_id: str, **fields) -> dict | None:
         drafts = _file_load()
         if draft_id not in drafts:
             return None
-        drafts[draft_id].update(fields)
+        drafts[draft_id].update({
+            k: v.isoformat() if isinstance(v, datetime) else v for k, v in fields.items()
+        })
         _file_save(drafts)
         return drafts[draft_id]
 

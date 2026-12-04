@@ -3,6 +3,7 @@ import httpx
 import json
 import os
 import re
+import time
 
 from app.services.text_utils import _normalize_key
 
@@ -12,43 +13,102 @@ if not GROQ_API_KEY:
     raise ValueError("GROQ_API_KEY is not set in environment variables")
 
 
+# Groq limits each model separately (tokens per minute and per day). When the
+# first model's daily budget is gone, the next one takes over.
+GROQ_MODELS = [
+    m.strip() for m in
+    (os.getenv("GROQ_MODELS") or "qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b").split(",")
+    if m.strip()
+]
+_blocked_until: dict[str, float] = {}   # model -> time.monotonic() when it may be used again
+
+# One request at a time, so a burst of articles does not use up a minute's
+# tokens in a few seconds.
+_groq_lock = asyncio.Lock()
+
+
+def _available_models() -> list[str]:
+    now = time.monotonic()
+    return [m for m in GROQ_MODELS if _blocked_until.get(m, 0) <= now]
+
+
+def groq_exhausted() -> bool:
+    """True when every model is out of its daily budget. The pipeline stops then."""
+    return not _available_models()
+
+
 async def _groq_chat(system_prompt: str, user_prompt: str, max_tokens: int = 200) -> str:
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json",
     }
-    data = {
-        "model": "qwen/qwen3.8-27b",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user",   "content": user_prompt},
-        ],
-        "temperature": 0.6,
-        "max_tokens": max_tokens,
-    }
+    for model in _available_models():
+        data = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user",   "content": user_prompt},
+            ],
+            "temperature": 0.6,
+            "max_tokens": max_tokens,
+        }
+        if model.startswith("openai/gpt-oss"):
+            # Reasoning models think before answering; keep it short and out of the reply.
+            data.update(reasoning_effort="low", include_reasoning=False, max_tokens=max_tokens + 600)
 
-    max_retries = 3
-    for attempt in range(max_retries):
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.post(url, headers=headers, json=data)
+        for attempt in range(4):
+            try:
+                async with _groq_lock:
+                    async with httpx.AsyncClient(timeout=45.0) as client:
+                        response = await client.post(url, headers=headers, json=data)
                 response.raise_for_status()
                 result = response.json()
                 content = result["choices"][0]["message"].get("content") or ""
-                content = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
-                return content
+                return re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
 
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 429 and attempt < max_retries - 1:
-                print(f"⚠️ GROQ Rate Limit reached. Retrying in 5 seconds... (Attempt {attempt + 1}/{max_retries})")
-                await asyncio.sleep(5)
-                continue
-            print("❌ GROQ HTTP ERROR:", e.response.text)
-            return ""
-        except Exception as e:
-            print("❌ GROQ UNKNOWN ERROR:", str(e))
-            return ""
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code != 429:
+                    print(f"❌ GROQ HTTP ERROR ({model}):", e.response.text[:300])
+                    break
+                wait, daily = _retry_after(e.response)
+                if daily:
+                    _blocked_until[model] = time.monotonic() + wait
+                    print(f"⛔ GROQ daily limit for {model}, paused for {wait / 60:.0f} min")
+                    break
+                print(f"⏳ GROQ rate limit ({model}), waiting {wait:.0f}s")
+                await asyncio.sleep(wait)
+            except Exception as e:
+                print(f"❌ GROQ UNKNOWN ERROR ({model}):", str(e))
+                break
+    return ""
+
+
+def _duration_seconds(text: str) -> float | None:
+    """Groq reset values look like '247ms', '7.66s', '1m2.5s', '4h6m14.4s'."""
+    parts = re.findall(r"([\d.]+)(ms|h|m|s)", text or "")
+    if not parts:
+        return None
+    return sum(float(v) * {"ms": 0.001, "s": 1, "m": 60, "h": 3600}[u] for v, u in parts)
+
+
+def _retry_after(response: httpx.Response) -> tuple[float, bool]:
+    """
+    (seconds to wait, is it a daily limit). A daily limit is not worth
+    waiting for inside a cycle; the model is paused and the next one used.
+    """
+    headers = response.headers
+    try:
+        wait = float(headers.get("retry-after", ""))
+    except ValueError:
+        wait = _duration_seconds(headers.get("x-ratelimit-reset-tokens", "")) or 20.0
+    text = response.text.lower()
+    if "per day" in text or "(tpd)" in text or "(rpd)" in text or headers.get("x-ratelimit-remaining-requests") == "0":
+        reset = _duration_seconds(headers.get("x-ratelimit-reset-requests", "")) if "(rpd)" in text else None
+        return max(wait, reset or 0, 300.0), True
+    if wait > 90:
+        return wait, True
+    return min(max(wait, 2.0) + 1.0, 65.0), False
 
 
 async def classify_and_extract(title: str, description: str = "") -> dict:
@@ -197,10 +257,9 @@ def _trim_to_sentence(body: str, limit: int) -> str:
     if len(body) <= limit:
         return body
     window = body[:limit]
-    for punct in [".", "!", "?"]:
-        last = window.rfind(punct)
-        if last > limit // 2:
-            return window[: last + 1].strip()
+    last = max(window.rfind(p) for p in (".", "!", "?"))
+    if last > limit // 3:
+        return window[: last + 1].strip()
     cut = window.rsplit(" ", 1)[0].rstrip(",;: ")
     return cut.strip()
 
@@ -218,7 +277,7 @@ ACCOUNT_VOICES = {
     "indian": (
         "Indian cinema fans across Bollywood, Tollywood, Kollywood and Mollywood. "
         "Talk like an Indian film-Twitter regular: box office numbers, star power, "
-        "remakes, pan-India releases, OTT. Common Hindi words are fine if natural"
+        "remakes, pan-India releases, OTT"
     ),
     "dev": (
         "software developers and tech people. Talk like a senior engineer with strong "
@@ -230,15 +289,34 @@ ACCOUNT_VOICES = {
     ),
 }
 
-# Each style is built to earn replies and quote posts, not only likes.
+LANGUAGE_NAMES = {"en": "English", "hi": "Hindi (Devanagari script)"}
+
+
+def account_language(account: str) -> str:
+    """
+    One language per account (X_LANG_<ACCOUNT>, default en). Under 50k
+    followers, X shows a new post to strangers only if they read its
+    language, so mixed Hinglish posts reach fewer people.
+    """
+    code = (os.getenv(f"X_LANG_{account.upper()}") or "en").strip().lower()
+    return code if code in LANGUAGE_NAMES else "en"
+
+
+def language_rule(account: str) -> str:
+    name = LANGUAGE_NAMES[account_language(account)]
+    return f"Write only in {name}. Do not mix in words from other languages.\n"
+
+
+# Each style makes people want to reply without asking them to. Posts that ask
+# for replies, likes, shares, or bookmarks get a bait label and lose reach.
 TWEET_STYLES = {
     "hot_take": (
         "A confident, debatable opinion about this news that many fans will disagree with. "
         "State the fact, then take a clear side in one punchy line."
     ),
     "debate_question": (
-        "State the fact, then ask a sharp either/or or 'who is right' question that people "
-        "cannot resist answering. The question must be specific to this news."
+        "State the fact, then ask one sharp either/or question specific to this news, the "
+        "kind fans argue about anyway. Ask it plainly; never tell people to answer."
     ),
     "unpopular_opinion": (
         "Start with 'Unpopular opinion:' and give a contrarian but defensible take tied to "
@@ -246,12 +324,11 @@ TWEET_STYLES = {
     ),
     "prediction": (
         "State the fact, then make a bold, specific prediction about what happens next "
-        "(box office, ratings, sales, the next season, the fallout). Invite people to "
-        "bookmark it or say you are wrong."
+        "(box office, ratings, sales, the next season, the fallout). Stop there."
     ),
     "news_hook": (
         "Lead with the single most surprising fact, then add one more fact, then end with "
-        "a short question fans will want to answer."
+        "your one-line take on what it means."
     ),
 }
 
@@ -272,7 +349,33 @@ GUARDRAILS = (
     "- Never invent quotes, numbers, dates, deaths, arrests, leaks, or reactions.\n"
     "- No attacks on religion, caste, region, race, gender, or anyone's body or family.\n"
     "- Mock decisions, films, shows, tools, and takes. Never private people.\n"
+    "- Never ask readers to reply, comment, like, repost, share, quote, bookmark, save, "
+    "tag, follow, click, vote, or 'drop' anything. X labels that as bait and cuts reach.\n"
 )
+
+# Engagement bait X's spam check labels. A plain question is fine; telling
+# people what to do with the post is not.
+_BAIT_RE = re.compile(
+    r"\b(?:reply|replies|comment(?:s|ing)?|retweet|repost|rt|share (?:this|it|if)|"
+    r"quote (?:this|it)|bookmark|save this|tag (?:a|your|someone|them|me)|"
+    r"follow (?:me|us|for)|like if|like this if|drop (?:a|an|your)|smash|"
+    r"click|link in bio|let me know|sound off|tell me|vote|who agrees)\b",
+    re.I,
+)
+_SENTENCE_RE = re.compile(r"[^.!?\n]+[.!?]*")
+
+
+def find_bait(text: str) -> list[str]:
+    return sorted({m.group(0).lower() for m in _BAIT_RE.finditer(text or "")})
+
+
+def strip_bait(text: str) -> str:
+    """Drops each sentence that asks readers to act on the post."""
+    lines = []
+    for line in (text or "").split("\n"):
+        kept = [s.strip() for s in _SENTENCE_RE.findall(line) if s.strip() and not _BAIT_RE.search(s)]
+        lines.append(" ".join(kept))
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
 _COMMON_CAPS = {
@@ -280,6 +383,9 @@ _COMMON_CAPS = {
     "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
     "january", "february", "march", "april", "may", "june", "july", "august",
     "september", "october", "november", "december",
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+    "japanese", "korean", "chinese", "indian", "american", "british", "english", "hindi",
+    "tamil", "telugu", "malayalam", "kannada", "dub", "sub", "netflix", "season", "unpopular",
 }
 _NAME_RE = re.compile(r"(?<![.!?:\n]\s)(?<!^)\b([A-Z][\w'’\-]+)")
 
@@ -301,6 +407,23 @@ def outside_names(body: str, source_text: str) -> list[str]:
             if not re.search(r"\b" + re.escape(key) + r"\b", source) and word not in found:
                 found.append(word)
     return found
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 2}
+
+
+def _same_text(body: str, title: str) -> bool:
+    """True when the post is basically the headline and adds nothing."""
+    body_words, title_words = _words(body), _words(title)
+    if not body_words:
+        return True
+    return len(body_words - title_words) <= 2
+
+
+def clean_thread(tweets: list[str]) -> list[str]:
+    """Removes bait sentences from every part of a thread and drops empty parts."""
+    return [t for t in (strip_bait(t) if find_bait(t) else t for t in tweets) if t.strip()]
 
 
 def pick_style(account: str) -> str:
@@ -341,21 +464,27 @@ async def generate_tweet(title: str, url: str, hashtags: str,
     system_prompt = (
         f"Today is {date.today():%d %B %Y}. "
         f"You run a fast-growing X account followed by {voice}.\n"
-        "Goal: the reader stops scrolling, gets the news in two seconds, and feels they "
-        "must reply, quote, or argue.\n"
+        "Goal: the reader stops scrolling, learns something the headline did not tell "
+        "them, and has an opinion they want to share.\n"
         f"Style for this post: {TWEET_STYLES[style]}\n\n"
         "Rules:\n"
         f"1. Output at most {max_body_len} characters, only the post text.\n"
         "2. Line 1 is the hook: a specific name, number, or fact. Never a vague label.\n"
-        "3. A blank line, then the take, question, or prediction.\n"
-        "4. Sound like a person, not a news wire. Short sentences. Contractions are fine.\n"
-        "5. No hashtags, URLs, em dashes, or 'Breaking', 'Just in', 'Exciting', 'Wow'.\n"
-        "6. At most one emoji, only if it adds punch.\n"
-        "7. Do not write 'Thoughts?' or 'What do you think?'. Ask something specific.\n"
+        "3. Never just restate the headline. Pull the concrete details out of the source "
+        "details: who exactly, what exactly, when, how much, which character, who voices "
+        "or directs it. If a new character, cast member, or product is announced, name it "
+        "and say what is known about it.\n"
+        "4. A blank line, then your own take, question, or prediction. It must be an "
+        "opinion a fan could disagree with, not a summary.\n"
+        "5. Sound like a person, not a news wire. Short sentences. Contractions are fine.\n"
+        "6. No hashtags, URLs, em dashes, or 'Breaking', 'Just in', 'Exciting', 'Wow'.\n"
+        "7. At most one emoji, only if it adds punch.\n"
+        "8. Do not write 'Thoughts?' or 'What do you think?'.\n"
+        + language_rule(account)
         + GUARDRAILS
     )
 
-    context = full_content[:2000] if full_content else description[:500]
+    context = full_content[:1800] if full_content else description[:800]
     user_prompt = (
         f"Title: {title}\n\n"
         f"Source details: {context or 'None beyond the title.'}\n\n"
@@ -378,8 +507,33 @@ async def generate_tweet(title: str, url: str, hashtags: str,
             return await generate_tweet(title, url, hashtags, description, full_content,
                                         category, account, "news_hook", include_link)
 
-    if not body:
-        body = title if len(title) <= max_body_len else title[:max_body_len].rsplit(" ", 1)[0]
+    # Asking for replies, likes, or shares gets the post labelled as bait.
+    bait = find_bait(body) if body else []
+    if bait:
+        print(f"🔁 Post asked readers to act ({', '.join(bait)}), rewriting")
+        retry_prompt = (
+            f"{user_prompt}\n\nDo not use the words {', '.join(bait)}. "
+            "Do not tell readers to do anything; give your take and stop."
+        )
+        retry = _clean_tweet_body(await _groq_chat(system_prompt, retry_prompt, max_tokens=220))
+        body = retry if retry and not find_bait(retry) else strip_bait(retry or body)
+
+    # A post that only repeats the headline is worse than no post: the
+    # pipeline skips it and the dashboard never shows it.
+    if not body or _same_text(body, title):
+        print("⚠️ No usable post from the model, skipping this article")
+        return ""
+
+    # Too long: ask for a shorter version once, rather than cutting the take off.
+    if len(body) > max_body_len:
+        shorter = _clean_tweet_body(await _groq_chat(
+            system_prompt,
+            f"{user_prompt}\n\nThis draft is {len(body)} characters, too long:\n{body}\n\n"
+            f"Rewrite it under {max_body_len - 15} characters. Keep the key detail and the take.",
+            max_tokens=220,
+        ))
+        if shorter and len(shorter) < len(body) and not find_bait(shorter):
+            body = shorter
 
     body = _shape_for_x(_trim_to_sentence(body, max_body_len))
 
@@ -395,14 +549,15 @@ async def generate_tweet(title: str, url: str, hashtags: str,
 
 
 async def generate_deepdive_thread(topic: str, article_title: str, article_url: str,
-                                    reddit_snippets: list[str], wiki_context: str, full_content: str = "") -> list[str]:
+                                    reddit_snippets: list[str], wiki_context: str, full_content: str = "",
+                                    account: str = "") -> list[str]:
     """
     Generates a 2-3 tweet thread for a TRENDING topic, weaving in fan
     theories (from Reddit) and lore/history (from wiki) instead of just
     summarizing the news article.
 
     Returns a list of tweet strings (already numbered, e.g. "1/3 ...").
-    Falls back to a single-tweet summary if generation fails.
+    Returns [] when generation fails, so nothing headline-only goes out.
     """
     reddit_block = "\n".join(f"- {s}" for s in reddit_snippets[:5]) or "None found."
     wiki_block = wiki_context[:500] if wiki_context else "None found."
@@ -417,11 +572,12 @@ async def generate_deepdive_thread(topic: str, article_title: str, article_url: 
         "1. Never quote sources verbatim — paraphrase everything, always.\n"
         "2. Each tweet must be 260 characters or less.\n"
         "3. Prefix each tweet with its position, e.g. '1/3 '.\n"
-        "4. Tweet 1 opens with one specific fact a fan would reply to, then why it matters. No 'Breaking' label.\n"
+        "4. Tweet 1 opens with one specific fact fans care about, then why it matters. No 'Breaking' label.\n"
         "5. Tweet 2 = a theory or connection fans are making (from Reddit context), in your own words.\n"
         "6. Tweet 3 (if used) = relevant history/lore tying it together, in your own words.\n"
-        "7. The last tweet ends with a specific question that splits fans into sides.\n"
+        "7. The last tweet ends with your own take on which side is right.\n"
         "8. Return ONLY a JSON array of strings, no prose, no markdown fences.\n"
+        + language_rule(account)
         + GUARDRAILS
     )
 
@@ -448,17 +604,16 @@ async def generate_deepdive_thread(topic: str, article_title: str, article_url: 
         except Exception:
             print("⚠️ Deep-dive thread: could not parse JSON, falling back")
 
+    tweets = clean_thread(tweets)[:3]
     if not tweets:
-        # Fallback: single tweet, just the hook
-        tweets = [f"🔥 {topic} is trending — {article_title}\n{article_url}"]
-    else:
-        # Make sure the article link lands somewhere in the thread
-        tweets[-1] = f"{tweets[-1]}\n{article_url}"
-
-    return tweets[:3]
+        print(f"⚠️ Deep-dive thread for '{topic}' failed, skipping it")
+        return []
+    # The link goes on the last post; x_poster strips it unless X_INCLUDE_LINKS is on.
+    tweets[-1] = f"{tweets[-1]}\n{article_url}"
+    return tweets
 
 async def generate_listicle_thread(title: str, url: str, list_items: list[str],
-                                    full_content: str = "") -> list[str]:
+                                    full_content: str = "", account: str = "") -> list[str]:
     """
     For listicle articles: generates a short thread (2-4 tweets) that
     actually names real items from the list, instead of one generic
@@ -467,8 +622,9 @@ async def generate_listicle_thread(title: str, url: str, list_items: list[str],
     """
     if not list_items:
         # Fall back to standard single tweet
-        single = await generate_tweet(title, url, "", description="", full_content=full_content)
-        return [single]
+        single = await generate_tweet(title, url, "", description="", full_content=full_content,
+                                      account=account)
+        return [single] if single else []
         
     items_block = "\n".join(f"- {item}" for item in list_items[:10])
     article_block = full_content[:2000] if full_content else "No additional context."
@@ -483,8 +639,9 @@ async def generate_listicle_thread(title: str, url: str, list_items: list[str],
         "3. Tweet 1 opens with the count and the most surprising placement on the list, not a generic headline.\n"
         "4. Tweet 2 = name the top 4-6 items as a compact numbered list.\n"
         "5. Tweet 3 (optional) = next batch of items, OR skip to the close if not enough items.\n"
-        "6. Final tweet = one line calling out the most arguable placement, then ask which entry is ranked wrong or what is missing.\n"
+        "6. Final tweet = one line calling out the most arguable placement, and say which entry you think deserved that spot.\n"
         "7. Return ONLY a JSON array of strings, no prose, no markdown fences.\n"
+        + language_rule(account)
         + GUARDRAILS
     )
 
@@ -509,9 +666,11 @@ async def generate_listicle_thread(title: str, url: str, list_items: list[str],
         except Exception:
             print("⚠️ Listicle thread: could not parse JSON, falling back")
 
+    tweets = clean_thread(tweets)
     if not tweets:
-        single = await generate_tweet(title, url, "", description="", full_content=full_content)
-        return [single]
+        single = await generate_tweet(title, url, "", description="", full_content=full_content,
+                                      account=account)
+        return [single] if single else []
         
     # The link goes on the last post; x_poster strips it unless X_INCLUDE_LINKS is on.
     tweets[-1] = f"{tweets[-1]}\n{url}"

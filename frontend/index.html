@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0f1115">
   <title>News Bot · Drafts</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <!-- Sign in -->
@@ -52,6 +52,7 @@
       <button class="chip" data-status="skipped">Skipped</button>
     </div>
 
+    <div id="plan" class="plan" hidden></div>
     <div id="banner" class="banner" hidden></div>
     <main id="list" class="list" aria-live="polite"></main>
   </section>
@@ -70,7 +71,8 @@
     </article>
   </template>
 
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy -->
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

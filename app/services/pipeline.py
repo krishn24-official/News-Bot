@@ -22,8 +22,10 @@ from app.sources.reddit_programming  import fetch_reddit_programming_news
 from app.sources.rss                 import fetch_all_rss_sources
 
 from app.services.keyword_filter     import filter_news
-from app.services.ai_service         import generate_tweet, categorize_news, generate_deepdive_thread, classify_and_extract, generate_listicle_thread
-from app.services.article_fetcher    import fetch_full_article, fetch_html
+from app.services.ai_service         import generate_tweet, categorize_news, generate_deepdive_thread, classify_and_extract, generate_listicle_thread, groq_exhausted
+from app.services.article_fetcher    import fetch_full_article, fetch_html, extract_image, extract_summary
+from app.services                    import post_plan
+from app.services.text_utils         import is_same_story
 from app.services.listicle_detector  import is_listicle
 from app.services.listicle_extractor import extract_list_items
 from app.services.hashtag_service    import generate_hashtags
@@ -33,7 +35,7 @@ from app.services                    import draft_store
 from app.services.telegram_actions   import send_draft, send_posted_notice, TELEGRAM_ENABLED
 from app.services.account_router     import classify_account
 from app.db                          import (
-    save_news, record_entity_mention, mark_deepdive_posted,
+    save_news, news_seen, record_entity_mention, mark_deepdive_posted,
     remember_url_locally, url_seen_locally,
 )
 from app.services.date_utils         import normalize_datetime
@@ -52,7 +54,7 @@ MAX_PER_ACCOUNT_PER_CYCLE = int(os.getenv("MAX_PER_ACCOUNT_PER_CYCLE", "4"))
 
 
 async def deliver(account: str, tweets: list[str], source_url: str = "", header: str = "",
-                  title: str = "") -> bool:
+                  title: str = "", image_url: str = "", score: int = 50) -> bool:
     """
     Saves the draft for the web dashboard, and also sends it to Telegram when
     TELEGRAM_ENABLED is on. Auto mode posts straight to X (within the daily
@@ -68,7 +70,8 @@ async def deliver(account: str, tweets: list[str], source_url: str = "", header:
         result = await x_poster.post_to_x(account, x_ready)
         if result["ok"]:
             await draft_store.create_draft(account, x_ready, source_url, header, title,
-                                           status="posted", post_url=result["url"])
+                                           status="posted", post_url=result["url"],
+                                           image_url=image_url, score=score)
             if TELEGRAM_ENABLED and chat_id:
                 await send_posted_notice(chat_id, x_ready, result["url"], header)
             return True
@@ -76,7 +79,8 @@ async def deliver(account: str, tweets: list[str], source_url: str = "", header:
     elif x_poster.account_mode(account) == "auto":
         print(f"⏸ Not auto-posting to {account}: {reason}. Saving as a draft.")
 
-    draft_id = await draft_store.create_draft(account, x_ready, source_url, header, title)
+    draft_id = await draft_store.create_draft(account, x_ready, source_url, header, title,
+                                              image_url=image_url, score=score)
     if TELEGRAM_ENABLED:
         await send_draft(account, chat_id, x_ready, source_url=source_url, header=header, draft_id=draft_id)
     return True
@@ -155,10 +159,14 @@ async def handle_trend_deepdive(entity_key: str, display_name: str, article: dic
             reddit_snippets=reddit_snippets,
             wiki_context=wiki_context,
             full_content=full_content,
+            account=account,
         )
+        if not thread:
+            return
 
         await deliver(account, thread, source_url=article.get("url", ""),
-                      header=f"🔥 TRENDING: {display_name}", title=article.get("title", ""))
+                      header=f"🔥 TRENDING: {display_name}", title=article.get("title", ""),
+                      image_url=article.get("image_url", ""), score=70)
         await mark_deepdive_posted(entity_key)
 
         print(f"✅ Deep-dive posted for '{display_name}' ({len(thread)} tweets) to {account}")
@@ -250,6 +258,10 @@ async def _run_pipeline_cycle() -> int:
 
     sent_count = 0
     sent_per_account: dict[str, int] = {}
+    # This account's drafts from the last two days, loaded once per cycle:
+    # used to skip a story already written up and to cap drafts per day.
+    recent_by_account: dict[str, list[dict]] = {}
+    day_start_utc = post_plan.now_ist().replace(hour=0, minute=0, second=0, microsecond=0)
 
     for article in filtered_articles:
 
@@ -264,11 +276,22 @@ async def _run_pipeline_cycle() -> int:
             print(f"⏭ Skipping generic title: {title}")
             continue
 
+        # Cheap checks first: every AI call counts against Groq's daily tokens.
+        if await news_seen(url):
+            continue
+        if groq_exhausted():
+            print("⛔ Groq's daily limit is used up on every model. Stopping; unseen articles wait for the next cycle.")
+            break
+
         print("\n==============================")
         print("Processing:", title)
         print("URL:", url)
 
         classification = await classify_and_extract(title, description)
+        if groq_exhausted():
+            # The classifier failed for lack of budget, not because the story is off-topic.
+            print("⛔ Groq's daily limit ran out mid-cycle. Stopping.")
+            break
         category = classification["category"]
         entities = classification["entities"]
         
@@ -301,30 +324,57 @@ async def _run_pipeline_cycle() -> int:
             print(f"⏭ Unrouted category '{category}', skipping Telegram post")
             continue
 
-        # TODO: Consider fetching full_content concurrently for the batch using asyncio.gather if latency becomes high
+        if account not in recent_by_account:
+            recent_by_account[account] = await draft_store.recent_drafts(
+                account, datetime.now(timezone.utc) - timedelta(hours=48))
+        recent = recent_by_account[account]
+
+        # The same story from another site, or a rewrite of it, is a duplicate
+        # post on X. It is already marked seen, so it will not come back.
+        twin = next((d for d in recent if d.get("title") and is_same_story(title, d["title"])), None)
+        if twin:
+            print(f"⏭ Same story as an earlier draft: {twin['title'][:70]}")
+            continue
+        made_today = sum(1 for d in recent
+                         if (draft_store.created_time(d) or day_start_utc) >= day_start_utc)
+        if made_today >= post_plan.DRAFTS_PER_DAY:
+            print(f"⏭ {account} already has {made_today} drafts today (DRAFTS_PER_DAY)")
+            continue
+
         start_time = asyncio.get_running_loop().time()
-        
+
         raw_html = await fetch_html(url)
         full_content = await fetch_full_article(url, html_content=raw_html)
-        
-        elapsed = asyncio.get_running_loop().time() - start_time
-        print(f"📄 Full article fetched ({len(full_content)} chars) in {elapsed:.1f}s")
+        summary = extract_summary(raw_html)
+        image_url = article.get("image_url") or extract_image(raw_html, url)
+        article["image_url"] = image_url
 
-        hashtags = generate_hashtags(title, category)
+        elapsed = asyncio.get_running_loop().time() - start_time
+        print(f"📄 Full article fetched ({len(full_content)} chars, image: {'yes' if image_url else 'no'}) in {elapsed:.1f}s")
+
+        # With only a headline, the model can only repeat it. Skip those.
+        details = max(description, summary, key=len)
+        if len(full_content) < 200 and len(details) < 120:
+            print("⏭ Not enough detail beyond the headline, skipping")
+            continue
+
+        hashtags = generate_hashtags(title, category) if x_poster.hashtags_enabled(account) else ""
+        score = 50 + (20 if image_url else 0) + (20 if len(full_content) >= 1200 else 10 if full_content else 0)
 
         if is_listicle(title):
             list_items = await extract_list_items(url, raw_html=raw_html)
-            thread = await generate_listicle_thread(title, url, list_items, full_content)
-            sent = await deliver(account, thread, source_url=url, header="📋 " + title, title=title)
+            thread = await generate_listicle_thread(title, url, list_items, full_content, account=account)
+            sent = bool(thread) and await deliver(account, thread, source_url=url, header="📋 " + title,
+                                                  title=title, image_url=image_url, score=score)
             kind = "listicle thread"
         else:
             tweet_text = await generate_tweet(
-                title, url, hashtags, description, full_content=full_content,
+                title, url, hashtags, details, full_content=full_content,
                 category=category, account=account, include_link=x_poster.INCLUDE_LINKS,
             )
-            await asyncio.sleep(2)
             print("📝 Tweet Preview:\n", tweet_text)
-            sent = await deliver(account, [tweet_text], source_url=url, title=title)
+            sent = bool(tweet_text) and await deliver(account, [tweet_text], source_url=url, title=title,
+                                                      image_url=image_url, score=score)
             kind = "post"
 
         if not sent:
@@ -332,6 +382,7 @@ async def _run_pipeline_cycle() -> int:
             continue
         if saved is None:
             remember_url_locally(url)
+        recent.insert(0, {"title": title, "created_at": datetime.now(timezone.utc).isoformat()})
         sent_count += 1
         sent_per_account[account] = sent_per_account.get(account, 0) + 1
         print(f"✅ Delivered {kind} ({sent_count}/{MAX_POSTS_PER_CYCLE}) to {account}")
