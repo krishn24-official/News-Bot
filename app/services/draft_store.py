@@ -8,7 +8,8 @@ restart. When MongoDB is unreachable, drafts fall back to data/drafts.json so
 nothing is lost while the app keeps running.
 
 A draft: {id, account, tweets, header, title, source_url, image_url, score,
-          status, created_at, posted_at, post_url}
+          trend, status, created_at, posted_at, post_url}
+trend: the Google Trends search term the story matched when written, or "".
 status: pending → posting → posted, or skipped.
 """
 
@@ -133,7 +134,7 @@ async def _mongo_ready() -> bool:
 
 async def create_draft(account: str, tweets: list[str], source_url: str = "", header: str = "",
                        title: str = "", status: str = "pending", post_url: str = "",
-                       image_url: str = "", score: int = 50) -> str:
+                       image_url: str = "", score: int = 50, trend: str = "") -> str:
     now = _now()
     draft = {
         "id": uuid.uuid4().hex[:12],
@@ -144,6 +145,7 @@ async def create_draft(account: str, tweets: list[str], source_url: str = "", he
         "source_url": source_url,
         "image_url": image_url,
         "score": score,
+        "trend": trend,
         "status": status,
         "post_url": post_url,
         "created_at": now,

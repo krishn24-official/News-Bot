@@ -326,10 +326,19 @@ def language_rule(account: str) -> str:
 
 # Each style makes people want to reply without asking them to. Posts that ask
 # for replies, likes, shares, or bookmarks get a bait label and lose reach.
+#
+# What X's ranking rewards (xai-org/x-algorithm, home-mixer/params/param.rs,
+# defaults synced 2026-12-17): it predicts each reader's actions and adds them
+# up with weights. Copying the link 20, quote 7, reply 5, share by DM 5,
+# follow 4, share 2.1, repost 1, like 0.7, dwell 0.05. Against that:
+# "not interested" -61.8, mute -58.8, block -31.2, report -234. So a post
+# fans quote or send to a friend beats one they only like, and one post that
+# feels off-topic or hostile to its readers costs more than dozens of likes.
 TWEET_STYLES = {
     "hot_take": (
         "A confident, debatable opinion about this news that many fans will disagree with. "
-        "State the fact, then take a clear side in one punchy line."
+        "State the fact, then take a clear side in one punchy line, the kind people quote "
+        "to add their own view."
     ),
     "debate_question": (
         "State the fact, then ask one sharp either/or question specific to this news, the "
@@ -347,14 +356,20 @@ TWEET_STYLES = {
         "Lead with the single most surprising fact, then add one more fact, then end with "
         "your one-line take on what it means."
     ),
+    "share_fact": (
+        "Lead with the one detail from the source a fan would send to a friend: a number, "
+        "a record, a first, a name nobody expected. Say in one line why it matters, then "
+        "add a short take."
+    ),
 }
 
 # India news stays debate-worthy without inflaming identity groups.
 STYLE_WEIGHTS = {
-    "india_news": {"debate_question": 4, "news_hook": 3, "prediction": 2, "hot_take": 1},
+    "india_news": {"debate_question": 4, "news_hook": 3, "share_fact": 3, "prediction": 2, "hot_take": 1},
 }
 DEFAULT_STYLE_WEIGHTS = {
-    "hot_take": 3, "debate_question": 3, "unpopular_opinion": 2, "prediction": 1, "news_hook": 2,
+    "hot_take": 3, "debate_question": 3, "share_fact": 3, "unpopular_opinion": 1,
+    "prediction": 1, "news_hook": 2,
 }
 
 GUARDRAILS = (
@@ -453,9 +468,11 @@ def pick_style(account: str) -> str:
 async def generate_tweet(title: str, url: str, hashtags: str,
                          description: str = "", full_content: str = "",
                          category: str = "", account: str = "",
-                         style: str = "", include_link: bool = False) -> str:
+                         style: str = "", include_link: bool = False, trend: str = "") -> str:
     """
     Drafts one X post built to make people stop and reply.
+    trend: the Google Trends search term this story matched, if any. The post
+    then names it the way people are searching for it.
 
     Shape:
       Hook line
@@ -482,7 +499,8 @@ async def generate_tweet(title: str, url: str, hashtags: str,
         f"Today is {date.today():%d %B %Y}. "
         f"You run a fast-growing X account followed by {voice}.\n"
         "Goal: the reader stops scrolling, learns something the headline did not tell "
-        "them, and has an opinion they want to share.\n"
+        "them, and wants to quote it with their own take, reply, or send it to a friend. "
+        "A post people only like barely spreads.\n"
         f"Style for this post: {TWEET_STYLES[style]}\n\n"
         "Rules:\n"
         f"1. Output at most {max_body_len} characters, only the post text.\n"
@@ -497,6 +515,13 @@ async def generate_tweet(title: str, url: str, hashtags: str,
         "6. No hashtags, URLs, em dashes, or 'Breaking', 'Just in', 'Exciting', 'Wow'.\n"
         "7. At most one emoji, only if it adds punch.\n"
         "8. Do not write 'Thoughts?' or 'What do you think?'.\n"
+        "9. Stay squarely on what these readers follow. Do not sneer at the fans, pile on "
+        "negativity, or outrage for its own sake: readers who tap 'Not interested' or mute "
+        "cost the account far more reach than likes earn. Argue about the work, not the people.\n"
+        "10. The best post has one specific detail people want to pass on, plus a take "
+        "they want to answer.\n"
+        + (f"11. This topic is trending in search right now as '{trend}'. Name it the way "
+           "people search for it, in line 1, if the source supports it.\n" if trend else "")
         + language_rule(account)
         + GUARDRAILS
     )
@@ -522,7 +547,7 @@ async def generate_tweet(title: str, url: str, hashtags: str,
         body = _clean_tweet_body(await _groq_chat(system_prompt, retry_prompt, max_tokens=220))
         if body and outside_names(body, source_text) and style != "news_hook":
             return await generate_tweet(title, url, hashtags, description, full_content,
-                                        category, account, "news_hook", include_link)
+                                        category, account, "news_hook", include_link, trend)
 
     # Asking for replies, likes, or shares gets the post labelled as bait.
     bait = find_bait(body) if body else []

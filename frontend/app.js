@@ -207,6 +207,12 @@ function renderCard(d) {
     if (d.pick) time.before(el("span", { class: "badge pick", text: "Best pick", title: "Among today's strongest drafts for this account" }));
     if (d.stale) time.before(el("span", { class: "badge stale", text: "Old", title: "Past its first hours. X stops showing posts older than 48 h." }));
   }
+  if (d.trend) {
+    card.querySelector(".time").before(el("span", {
+      class: "badge trend", text: "Trending",
+      title: `Matched the Google Trends search "${d.trend}" when it was written`,
+    }));
+  }
 
   if (d.image_url) card.querySelector(".title").after(renderImage(d));
 

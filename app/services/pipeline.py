@@ -12,7 +12,6 @@ from app.sources.crunchyroll         import fetch_crunchyroll_news
 from app.sources.mal_news            import fetch_mal_news
 from app.sources.boxoffice           import fetch_boxoffice_news
 # from app.sources.anime_trending      import fetch_trending_anime
-from app.sources.google_trends       import fetch_google_trends
 from app.sources.imdb_news           import fetch_imdb_news
 from app.sources.studio_press        import fetch_studio_press
 from app.sources.hackernews          import fetch_hackernews_news
@@ -27,7 +26,7 @@ from app.services.ai_service         import (
     groq_exhausted, groq_failures,
 )
 from app.services.article_fetcher    import fetch_full_article, fetch_html, extract_image, extract_summary
-from app.services                    import post_plan
+from app.services                    import post_plan, trend_feed
 from app.services.text_utils         import is_same_story
 from app.services.listicle_detector  import is_listicle
 from app.services.listicle_extractor import extract_list_items
@@ -56,6 +55,8 @@ MAX_PER_ACCOUNT_PER_CYCLE = int(os.getenv("MAX_PER_ACCOUNT_PER_CYCLE", "4"))
 # Groq calls that fail in a row (bad key, outage, retired model) before the
 # cycle stops. Articles it could not handle are not marked seen.
 MAX_GROQ_FAILURES_IN_A_ROW = 3
+# Added to a draft's score when its story matches a current Google trend
+TREND_SCORE_BOOST = 25
 
 # Deep-dive tasks run in the background. asyncio keeps only a weak reference
 # to a task, so they are held here until they finish.
@@ -69,7 +70,7 @@ async def mark_seen(article: dict) -> None:
 
 
 async def deliver(account: str, tweets: list[str], source_url: str = "", header: str = "",
-                  title: str = "", image_url: str = "", score: int = 50) -> bool:
+                  title: str = "", image_url: str = "", score: int = 50, trend: str = "") -> bool:
     """
     Saves the draft for the web dashboard, and also sends it to Telegram when
     TELEGRAM_ENABLED is on. Auto mode posts straight to X (within the daily
@@ -86,7 +87,7 @@ async def deliver(account: str, tweets: list[str], source_url: str = "", header:
         if result["ok"]:
             await draft_store.create_draft(account, x_ready, source_url, header, title,
                                            status="posted", post_url=result["url"],
-                                           image_url=image_url, score=score)
+                                           image_url=image_url, score=score, trend=trend)
             if TELEGRAM_ENABLED and chat_id:
                 await send_posted_notice(chat_id, x_ready, result["url"], header)
             return True
@@ -95,7 +96,7 @@ async def deliver(account: str, tweets: list[str], source_url: str = "", header:
         print(f"⏸ Not auto-posting to {account}: {reason}. Saving as a draft.")
 
     draft_id = await draft_store.create_draft(account, x_ready, source_url, header, title,
-                                              image_url=image_url, score=score)
+                                              image_url=image_url, score=score, trend=trend)
     if TELEGRAM_ENABLED:
         await send_draft(account, chat_id, x_ready, source_url=source_url, header=header, draft_id=draft_id)
     return True
@@ -203,7 +204,6 @@ async def _run_pipeline_cycle() -> int:
     mal_articles         = await fetch_mal_news()
     boxoffice_articles   = await fetch_boxoffice_news()
     # trending_articles    = await fetch_trending_anime()
-    google_trends        = await fetch_google_trends()
     imdb_news            = await fetch_imdb_news()
     studio_news          = await fetch_studio_press()
     hn_news              = await fetch_hackernews_news()
@@ -221,7 +221,6 @@ async def _run_pipeline_cycle() -> int:
         + mal_articles
         + boxoffice_articles
         # + trending_articles
-        + google_trends
         + imdb_news
         + studio_news
         + hn_news
@@ -270,6 +269,14 @@ async def _run_pipeline_cycle() -> int:
         for queue in by_source.values():
             if queue:
                 interleaved.append(queue.pop(0))
+
+    # Stories people are searching for right now go first, so the per-cycle
+    # and per-day caps never crowd them out. Matching costs no AI calls.
+    trends = await trend_feed.current_trends()
+    for article in interleaved:
+        article["trend"] = trend_feed.match_trend(article.get("title", ""), trends)
+    interleaved.sort(key=lambda a: not a["trend"])   # stable: keeps the source rotation
+    print(f"📈 Articles matching a current trend: {sum(1 for a in interleaved if a['trend'])}")
 
     filtered_articles = interleaved[:50]
 
@@ -380,23 +387,30 @@ async def _run_pipeline_cycle() -> int:
             continue
 
         hashtags = generate_hashtags(title, category) if x_poster.hashtags_enabled(account) else ""
+        trend = article.get("trend", "")
         score = 50 + (20 if image_url else 0) + (20 if len(full_content) >= 1200 else 10 if full_content else 0)
+        if trend:
+            # Readers are already searching for it, and X pushes a post by its
+            # engagement in the first hours.
+            score += TREND_SCORE_BOOST
+            print(f"📈 Trending now: '{trend}'")
         failures_before = groq_failures()
 
         if is_listicle(title):
             list_items = await extract_list_items(url, raw_html=raw_html)
             thread = await generate_listicle_thread(title, url, list_items, full_content, account=account)
             sent = bool(thread) and await deliver(account, thread, source_url=url, header="📋 " + title,
-                                                  title=title, image_url=image_url, score=score)
+                                                  title=title, image_url=image_url, score=score, trend=trend)
             kind = "listicle thread"
         else:
             tweet_text = await generate_tweet(
                 title, url, hashtags, details, full_content=full_content,
                 category=category, account=account, include_link=x_poster.INCLUDE_LINKS,
+                trend=trend,
             )
             print("📝 Tweet Preview:\n", tweet_text)
             sent = bool(tweet_text) and await deliver(account, [tweet_text], source_url=url, title=title,
-                                                      image_url=image_url, score=score)
+                                                      image_url=image_url, score=score, trend=trend)
             kind = "post"
 
         if not sent and groq_failures() > failures_before:

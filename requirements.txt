@@ -7,7 +7,6 @@ motor==3.7.1
 pymongo==4.16.0
 apscheduler==3.11.2
 groq==0.13.1
-pytrends==4.9.2
 tweepy==4.16.0
 python-dateutil==2.9.0.post0
 Pillow==11.3.0
