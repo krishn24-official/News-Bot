@@ -13,6 +13,9 @@ Global:
   X_MIN_GAP_MINUTES     minutes between two posts (default 150)
   DRAFTS_PER_DAY        drafts written per account per day (default 10). Each
                         draft costs Groq calls, and you only post a few.
+  TRENDING_EXTRA_PER_DAY  extra drafts per account per day for stories that
+                        match a current trend, once DRAFTS_PER_DAY is used up
+                        (default 5)
 """
 
 import os
@@ -23,6 +26,7 @@ IST = timezone(timedelta(hours=5, minutes=30), "IST")
 POSTS_PER_DAY = int(os.getenv("X_POSTS_PER_DAY", "4"))
 MIN_GAP_MINUTES = int(os.getenv("X_MIN_GAP_MINUTES", "150"))
 DRAFTS_PER_DAY = int(os.getenv("DRAFTS_PER_DAY", "10"))
+TRENDING_EXTRA_PER_DAY = int(os.getenv("TRENDING_EXTRA_PER_DAY", "5"))
 
 # Indian readers: morning commute, lunch, evening. US-heavy niches (anime,
 # Hollywood, tech): US morning and evening, which is IST evening and early morning.

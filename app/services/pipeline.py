@@ -364,9 +364,17 @@ async def _run_pipeline_cycle() -> int:
             continue
         made_today = sum(1 for d in recent
                          if (draft_store.created_time(d) or day_start) >= day_start)
-        if made_today >= post_plan.DRAFTS_PER_DAY:
-            print(f"⏭ {account} already has {made_today} drafts today (DRAFTS_PER_DAY)")
+        # A story people are searching for right now may go past the daily
+        # limit, up to its own allowance, so a trend late in the day still
+        # gets written up. Not marked seen: it can go out tomorrow.
+        daily_limit = post_plan.DRAFTS_PER_DAY
+        if article.get("trend"):
+            daily_limit += post_plan.TRENDING_EXTRA_PER_DAY
+        if made_today >= daily_limit:
+            print(f"⏭ {account} already has {made_today} drafts today (limit {daily_limit})")
             continue
+        if made_today >= post_plan.DRAFTS_PER_DAY:
+            print(f"📈 Past the daily limit for {account}, but '{article['trend']}' is trending")
 
         start_time = asyncio.get_running_loop().time()
 
