@@ -29,7 +29,7 @@ async def fetch_google_trends():
                         "published_at": normalize_datetime(time.time())
                     })
 
-    except Exception as e:
+    except Exception:
 
         print("⚠ Google Trends blocked (429). Skipping this cycle.")
 

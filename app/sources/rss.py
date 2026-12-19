@@ -1,7 +1,6 @@
 import feedparser
 import asyncio
 from datetime import datetime, timezone
-import time
 from email.utils import parsedate_to_datetime
 
 RSS_SOURCES = [

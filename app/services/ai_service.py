@@ -37,6 +37,18 @@ def groq_exhausted() -> bool:
     return not _available_models()
 
 
+_failed_calls = 0
+
+
+def groq_failures() -> int:
+    """
+    How many Groq calls have failed (no answer from any model) since startup.
+    The pipeline compares it before and after writing a post: a post that is
+    missing because Groq failed is retried later, one the model botched is not.
+    """
+    return _failed_calls
+
+
 async def _groq_chat(system_prompt: str, user_prompt: str, max_tokens: int = 200) -> str:
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {
@@ -81,6 +93,8 @@ async def _groq_chat(system_prompt: str, user_prompt: str, max_tokens: int = 200
             except Exception as e:
                 print(f"❌ GROQ UNKNOWN ERROR ({model}):", str(e))
                 break
+    global _failed_calls
+    _failed_calls += 1
     return ""
 
 
@@ -116,7 +130,10 @@ async def classify_and_extract(title: str, description: str = "") -> dict:
     Single Groq call that returns BOTH the category and trend-trackable
     entities for an article. Replaces separate categorize_news() +
     extract_entities() calls to cut request volume.
-    Returns: {"category": str, "entities": [{"key": str, "display": str}, ...]}
+    Returns: {"category": str, "entities": [{"key": str, "display": str}, ...],
+              "failed": bool}
+    failed is True when Groq gave no answer: the category is then unknown,
+    not "Other", and the article must not be marked seen.
     """
     system_prompt = (
         "You are an entertainment/tech news classifier and entity extractor.\n"
@@ -139,10 +156,10 @@ async def classify_and_extract(title: str, description: str = "") -> dict:
     
     raw = await _groq_chat(system_prompt, user_prompt, max_tokens=150)
     
-    default_result = {"category": "Other", "entities": []}
-    
+    default_result = {"category": "Other", "entities": [], "failed": False}
+
     if not raw:
-        return default_result
+        return {**default_result, "failed": True}
 
     # Strip accidental code fences
     raw = raw.strip()
@@ -183,7 +200,7 @@ async def classify_and_extract(title: str, description: str = "") -> dict:
         seen_keys.add(key)
         results.append({"key": key, "display": display})
         
-    return {"category": category, "entities": results[:4]}
+    return {"category": category, "entities": results[:4], "failed": False}
 
 
 # DEPRECATED: use classify_and_extract instead

@@ -1,4 +1,5 @@
 import os
+import time
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import DuplicateKeyError
@@ -88,16 +89,46 @@ async def create_indexes():
         print("❌ Index creation error:", e)
 
 
-_db_down = False
+# After a MongoDB error, the database is skipped for a while (each try can
+# hang for serverSelectionTimeoutMS) and then tried again.
+DB_RETRY_SECONDS = 300
+_db_retry_at = 0.0   # time.monotonic() when MongoDB may be tried again; 0 = up
 _local_seen = None
 _SEEN_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "seen_urls.txt")
 
 
+def _db_available() -> bool:
+    return time.monotonic() >= _db_retry_at
+
+
+def _db_failed(error: Exception) -> None:
+    global _db_retry_at
+    if _db_available():
+        print(f"❌ DB unavailable, retrying in {DB_RETRY_SECONDS // 60} min. "
+              "Articles are remembered locally meanwhile:", error)
+    _db_retry_at = time.monotonic() + DB_RETRY_SECONDS
+
+
+def _db_ok() -> None:
+    global _db_retry_at
+    if _db_retry_at:
+        print("✅ DB reachable again")
+    _db_retry_at = 0.0
+
+
+# Query parameters that name the article itself (item?id=123, watch?v=...).
+# Every other parameter is tracking or decoration and is dropped.
+_ID_PARAMS = {"id", "v", "p", "story_id", "storyid", "article_id", "articleid", "newsid", "item_id"}
+
+
 def normalize_article_url(url: str) -> str:
     url = (url or "").strip()
-    if "youtube.com/watch" in url:
-        return url.split("&")[0]
-    return url.split("?")[0]
+    if "?" not in url:
+        return url
+    base, _, query = url.partition("?")
+    query = query.split("#")[0]
+    kept = [pair for pair in query.split("&") if pair.split("=")[0].lower() in _ID_PARAMS]
+    return f"{base}?{'&'.join(kept)}" if kept else base
 
 
 def _load_local_seen() -> set:
@@ -134,19 +165,20 @@ async def news_seen(url: str) -> bool:
         return True
     if url_seen_locally(url):
         return True
-    if _db_down:
+    if not _db_available():
         return False
     try:
-        return await collection.find_one({"url": url}, {"_id": 1}) is not None
-    except Exception:
+        found = await collection.find_one({"url": url}, {"_id": 1}) is not None
+    except Exception as e:
+        _db_failed(e)
         return False
+    _db_ok()
+    return found
 
 
 # 🔥 Save news article (skip duplicates)
 # True = saved, False = duplicate, None = database unreachable
 async def save_news(article):
-    global _db_down
-
     url = normalize_article_url(article.get("url", ""))
     title = article.get("title", "<untitled>")
     if not url:
@@ -155,17 +187,19 @@ async def save_news(article):
 
     article["url"] = url
 
-    if _db_down:
+    if not _db_available():
         return None
 
     try:
         existing = await collection.find_one({"url": url})
 
         if existing:
+            _db_ok()
             print("⚠️ Duplicate skipped:", title)
             return False
 
         await collection.insert_one(article)
+        _db_ok()
         print("✅ Saved:", article["title"])
         return True
 
@@ -174,8 +208,7 @@ async def save_news(article):
         return False
 
     except Exception as e:
-        _db_down = True
-        print("❌ DB unavailable. Posts will continue and be remembered locally:", e)
+        _db_failed(e)
         return None
 
 
@@ -321,4 +354,4 @@ async def get_characters_by_birthday(month: int, day: int):
             "birth_day": day,
             "image": char.get("image")
         })
-    return characters
+    return characters

@@ -22,7 +22,10 @@ from app.sources.reddit_programming  import fetch_reddit_programming_news
 from app.sources.rss                 import fetch_all_rss_sources
 
 from app.services.keyword_filter     import filter_news
-from app.services.ai_service         import generate_tweet, categorize_news, generate_deepdive_thread, classify_and_extract, generate_listicle_thread, groq_exhausted
+from app.services.ai_service         import (
+    generate_tweet, generate_deepdive_thread, classify_and_extract, generate_listicle_thread,
+    groq_exhausted, groq_failures,
+)
 from app.services.article_fetcher    import fetch_full_article, fetch_html, extract_image, extract_summary
 from app.services                    import post_plan
 from app.services.text_utils         import is_same_story
@@ -36,10 +39,9 @@ from app.services.telegram_actions   import send_draft, send_posted_notice, TELE
 from app.services.account_router     import classify_account
 from app.db                          import (
     save_news, news_seen, record_entity_mention, mark_deepdive_posted,
-    remember_url_locally, url_seen_locally,
+    remember_url_locally, normalize_article_url,
 )
 from app.services.date_utils         import normalize_datetime
-from app.services.entity_extraction  import extract_entities
 from app.services.trend_service      import is_trending, can_deepdive
 from app.sources.reddit_search       import search_reddit_theories
 from app.sources.wiki_fetch          import fetch_wiki_context
@@ -51,6 +53,19 @@ import os
 MAX_POSTS_PER_CYCLE = 20
 # Keeps a busy feed (India news) from filling every slot in a cycle
 MAX_PER_ACCOUNT_PER_CYCLE = int(os.getenv("MAX_PER_ACCOUNT_PER_CYCLE", "4"))
+# Groq calls that fail in a row (bad key, outage, retired model) before the
+# cycle stops. Articles it could not handle are not marked seen.
+MAX_GROQ_FAILURES_IN_A_ROW = 3
+
+# Deep-dive tasks run in the background. asyncio keeps only a weak reference
+# to a task, so they are held here until they finish.
+_background_tasks: set[asyncio.Task] = set()
+
+
+async def mark_seen(article: dict) -> None:
+    """Records the article so later cycles skip it (in MongoDB, or locally while it is down)."""
+    if await save_news(article) is None:
+        remember_url_locally(article.get("url", ""))
 
 
 async def deliver(account: str, tweets: list[str], source_url: str = "", header: str = "",
@@ -65,7 +80,7 @@ async def deliver(account: str, tweets: list[str], source_url: str = "", header:
         return False
     chat_id = ACCOUNT_CHAT_IDS.get(account)
 
-    allowed, reason = x_poster.can_autopost(account)
+    allowed, reason = await x_poster.can_autopost(account)
     if allowed:
         result = await x_poster.post_to_x(account, x_ready)
         if result["ok"]:
@@ -233,11 +248,13 @@ async def _run_pipeline_cycle() -> int:
         reverse=True
     )
 
-    # Deduplicate by URL after sorting latest-first
+    # Deduplicate by URL after sorting latest-first. Compared the way the
+    # database stores them, so two links to one article are not both written up
+    # (an article is marked seen only after its draft is saved).
     seen_urls = set()
     deduped = []
     for article in filtered_articles:
-        url = article.get("url", "")
+        url = normalize_article_url(article.get("url", ""))
         if not url or url in seen_urls:
             continue
         seen_urls.add(url)
@@ -261,7 +278,8 @@ async def _run_pipeline_cycle() -> int:
     # This account's drafts from the last two days, loaded once per cycle:
     # used to skip a story already written up and to cap drafts per day.
     recent_by_account: dict[str, list[dict]] = {}
-    day_start_utc = post_plan.now_ist().replace(hour=0, minute=0, second=0, microsecond=0)
+    day_start = post_plan.now_ist().replace(hour=0, minute=0, second=0, microsecond=0)
+    groq_failures_in_a_row = 0
 
     for article in filtered_articles:
 
@@ -292,6 +310,16 @@ async def _run_pipeline_cycle() -> int:
             # The classifier failed for lack of budget, not because the story is off-topic.
             print("⛔ Groq's daily limit ran out mid-cycle. Stopping.")
             break
+        if classification["failed"]:
+            # No answer from Groq (outage, bad key, retired model). The category
+            # is unknown, so the article is left unseen for a later cycle.
+            groq_failures_in_a_row += 1
+            if groq_failures_in_a_row >= MAX_GROQ_FAILURES_IN_A_ROW:
+                print(f"⛔ Groq failed {groq_failures_in_a_row} times in a row. Stopping; articles wait for the next cycle.")
+                break
+            print("⚠️ Groq gave no answer, leaving this article for a later cycle")
+            continue
+        groq_failures_in_a_row = 0
         category = classification["category"]
         entities = classification["entities"]
         
@@ -301,8 +329,8 @@ async def _run_pipeline_cycle() -> int:
         account = classify_account(category, title, description, article.get("source", ""))
         print(f"📬 Routed to: {account} ({category})")
 
-        # Checked before save_news, so a skipped article is not marked seen
-        # and can go out in a later cycle.
+        # An article is marked seen only once it is drafted or deliberately
+        # skipped. These two skips are not marked, so it can go out in a later cycle.
         if account != "unrouted" and sent_per_account.get(account, 0) >= MAX_PER_ACCOUNT_PER_CYCLE:
             print(f"⏭ {account} already has {MAX_PER_ACCOUNT_PER_CYCLE} posts this cycle")
             continue
@@ -310,18 +338,9 @@ async def _run_pipeline_cycle() -> int:
             print(f"⏭ No Telegram chat set for '{account}', keeping it for later")
             continue
 
-        saved = await save_news(article)
-        if saved is None and url_seen_locally(url):
-            print("⏭ Already sent while the database was down, skipping")
-            continue
-        if saved is False:
-            print("⏭ Already seen, skipping")
-            continue
-
         if account == "unrouted":
-            if saved is None:
-                remember_url_locally(url)
-            print(f"⏭ Unrouted category '{category}', skipping Telegram post")
+            await mark_seen(article)
+            print(f"⏭ Unrouted category '{category}', skipping")
             continue
 
         if account not in recent_by_account:
@@ -330,13 +349,14 @@ async def _run_pipeline_cycle() -> int:
         recent = recent_by_account[account]
 
         # The same story from another site, or a rewrite of it, is a duplicate
-        # post on X. It is already marked seen, so it will not come back.
+        # post on X. Marked seen, so it does not come back.
         twin = next((d for d in recent if d.get("title") and is_same_story(title, d["title"])), None)
         if twin:
+            await mark_seen(article)
             print(f"⏭ Same story as an earlier draft: {twin['title'][:70]}")
             continue
         made_today = sum(1 for d in recent
-                         if (draft_store.created_time(d) or day_start_utc) >= day_start_utc)
+                         if (draft_store.created_time(d) or day_start) >= day_start)
         if made_today >= post_plan.DRAFTS_PER_DAY:
             print(f"⏭ {account} already has {made_today} drafts today (DRAFTS_PER_DAY)")
             continue
@@ -355,11 +375,13 @@ async def _run_pipeline_cycle() -> int:
         # With only a headline, the model can only repeat it. Skip those.
         details = max(description, summary, key=len)
         if len(full_content) < 200 and len(details) < 120:
+            await mark_seen(article)
             print("⏭ Not enough detail beyond the headline, skipping")
             continue
 
         hashtags = generate_hashtags(title, category) if x_poster.hashtags_enabled(account) else ""
         score = 50 + (20 if image_url else 0) + (20 if len(full_content) >= 1200 else 10 if full_content else 0)
+        failures_before = groq_failures()
 
         if is_listicle(title):
             list_items = await extract_list_items(url, raw_html=raw_html)
@@ -377,11 +399,18 @@ async def _run_pipeline_cycle() -> int:
                                                       image_url=image_url, score=score)
             kind = "post"
 
+        if not sent and groq_failures() > failures_before:
+            # Groq failed while writing it: try this article again next cycle.
+            print(f"⚠️ Groq failed while writing the {kind} for {account}, leaving it for a later cycle")
+            if groq_exhausted():
+                print("⛔ Groq's daily limit ran out mid-cycle. Stopping.")
+                break
+            continue
+        await mark_seen(article)
         if not sent:
+            # The model's answer was unusable (repeated the headline, etc.): do not retry.
             print(f"⚠️ Could not deliver the {kind} for {account}")
             continue
-        if saved is None:
-            remember_url_locally(url)
         recent.insert(0, {"title": title, "created_at": datetime.now(timezone.utc).isoformat()})
         sent_count += 1
         sent_per_account[account] = sent_per_account.get(account, 0) + 1
@@ -400,9 +429,11 @@ async def _run_pipeline_cycle() -> int:
                 )
 
                 if await is_trending(entity["key"]) and await can_deepdive(entity["key"]):
-                    asyncio.create_task(
+                    task = asyncio.create_task(
                         handle_trend_deepdive(entity["key"], entity["display"], article, category, account)
                     )
+                    _background_tasks.add(task)
+                    task.add_done_callback(_background_tasks.discard)
         except Exception as e:
             print("❌ Trend tracking error:", repr(e))
 

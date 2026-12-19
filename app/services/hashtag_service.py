@@ -39,7 +39,7 @@ FRANCHISE_TAGS = {
     "evangelion":       ["#Evangelion", "#NGE"],
 
     # ── MANGA ──────────────────────────────────────────────
-    "manga":            ["#Manga", "#MangaNews"],
+    "manga":            ["#Manga"],
     "chapter":          ["#NewChapter"],
 
     # ── MARVEL / MCU ───────────────────────────────────────
@@ -116,7 +116,6 @@ FRANCHISE_TAGS = {
     "movie":            ["#Movie", "#MovieNews"],
     "film":             ["#Film"],
     "series":           ["#Series"],
-    "manga":            ["#Manga"],
 }
 
 # Used only when the title matches no franchise. Broad tags like

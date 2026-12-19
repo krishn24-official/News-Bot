@@ -15,6 +15,7 @@ status: pending → posting → posted, or skipped.
 import json
 import os
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -27,7 +28,10 @@ DRAFT_TTL = timedelta(days=7)
 
 _FILE_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "data", "drafts.json")
 _file_lock = threading.Lock()
-_mongo_ok = True
+# After a MongoDB error, drafts use the file for a while, then MongoDB is
+# tried again and the file's drafts are moved back into it.
+MONGO_RETRY_SECONDS = 300
+_mongo_retry_at = 0.0   # time.monotonic() when MongoDB may be tried again; 0 = up
 
 
 def _now() -> datetime:
@@ -84,10 +88,45 @@ def _file_save(drafts: dict) -> None:
 
 
 def _mongo_failed(error: Exception) -> None:
-    global _mongo_ok
-    if _mongo_ok:
-        print("❌ Drafts: MongoDB unavailable, using data/drafts.json:", repr(error))
-    _mongo_ok = False
+    global _mongo_retry_at
+    if not _mongo_retry_at:
+        print(f"❌ Drafts: MongoDB unavailable, using data/drafts.json and retrying in "
+              f"{MONGO_RETRY_SECONDS // 60} min:", repr(error))
+    _mongo_retry_at = time.monotonic() + MONGO_RETRY_SECONDS
+
+
+async def _move_file_drafts_to_mongo() -> None:
+    """Copies the drafts written to the file while MongoDB was down into MongoDB, then drops them from the file."""
+    with _file_lock:
+        pending = _file_load()
+    for draft_id, draft in pending.items():
+        doc = dict(draft)
+        for key in ("created_at", "posted_at"):
+            doc[key] = _parse_time(doc.get(key))   # MongoDB's TTL index and queries need real dates
+        await drafts_collection.replace_one({"id": draft_id}, doc, upsert=True)
+    if pending:
+        with _file_lock:
+            left = {k: v for k, v in _file_load().items() if k not in pending}
+            _file_save(left)
+        print(f"✅ Drafts: moved {len(pending)} drafts from data/drafts.json back to MongoDB")
+
+
+async def _mongo_ready() -> bool:
+    """True when MongoDB should be used. Retries it once the wait after a failure is over."""
+    global _mongo_retry_at
+    if not _mongo_retry_at:
+        return True
+    if time.monotonic() < _mongo_retry_at:
+        return False
+    try:
+        await _move_file_drafts_to_mongo()
+    except Exception as e:
+        _mongo_retry_at = 0.0          # so _mongo_failed logs the new failure once
+        _mongo_failed(e)
+        return False
+    _mongo_retry_at = 0.0
+    print("✅ Drafts: MongoDB reachable again")
+    return True
 
 
 # ── Public API ───────────────────────────────────────────────────────────────
@@ -110,7 +149,7 @@ async def create_draft(account: str, tweets: list[str], source_url: str = "", he
         "created_at": now,
         "posted_at": now if status == "posted" else None,
     }
-    if _mongo_ok:
+    if await _mongo_ready():
         try:
             await drafts_collection.insert_one(dict(draft))
             return draft["id"]
@@ -130,7 +169,7 @@ async def list_drafts(account: str = "", status: str = "pending", limit: int = 1
         query["account"] = account
     if status:
         query["status"] = status
-    if _mongo_ok:
+    if await _mongo_ready():
         try:
             cursor = drafts_collection.find(query).sort("created_at", -1).limit(limit)
             return [_public(doc) async for doc in cursor]
@@ -145,7 +184,7 @@ async def list_drafts(account: str = "", status: str = "pending", limit: int = 1
 
 
 async def get_draft(draft_id: str) -> dict | None:
-    if _mongo_ok:
+    if await _mongo_ready():
         try:
             doc = await drafts_collection.find_one({"id": draft_id})
             return _public(doc) if doc else None
@@ -156,7 +195,7 @@ async def get_draft(draft_id: str) -> dict | None:
 
 async def recent_drafts(account: str, since: datetime, limit: int = 300) -> list[dict]:
     """Drafts of any status for one account, created or posted after `since`."""
-    if _mongo_ok:
+    if await _mongo_ready():
         try:
             cursor = drafts_collection.find({
                 "account": account,
@@ -190,7 +229,7 @@ def created_time(draft: dict) -> datetime | None:
 async def update_draft(draft_id: str, **fields) -> dict | None:
     if fields.get("status") == "posted" and "posted_at" not in fields:
         fields["posted_at"] = _now()
-    if _mongo_ok:
+    if await _mongo_ready():
         try:
             doc = await drafts_collection.find_one_and_update(
                 {"id": draft_id}, {"$set": fields}, return_document=ReturnDocument.AFTER
@@ -211,7 +250,7 @@ async def update_draft(draft_id: str, **fields) -> dict | None:
 
 async def claim_draft(draft_id: str) -> dict | None:
     """pending → posting, atomically. None if it is gone or someone else took it."""
-    if _mongo_ok:
+    if await _mongo_ready():
         try:
             doc = await drafts_collection.find_one_and_update(
                 {"id": draft_id, "status": "pending"}, {"$set": {"status": "posting"}},

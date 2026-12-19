@@ -1,4 +1,4 @@
-import time
+import calendar
 from datetime import datetime, timezone
 
 from dateutil import parser
@@ -40,7 +40,7 @@ def parse_published_entry(entry):
     for candidate in candidates:
         if candidate:
             try:
-                return datetime.fromtimestamp(time.mktime(candidate), timezone.utc)
+                return datetime.fromtimestamp(calendar.timegm(candidate), timezone.utc)  # feedparser gives UTC; mktime would read it as local time
             except Exception:
                 pass
 

@@ -12,7 +12,6 @@ Example:
 """
 
 import json
-import re
 
 from app.services.ai_service import _groq_chat
 from app.services.text_utils import _normalize_key

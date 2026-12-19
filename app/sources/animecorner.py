@@ -1,5 +1,4 @@
 import feedparser
-import time
 import re
 
 from app.services.date_utils import parse_published_entry

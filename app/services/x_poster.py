@@ -12,7 +12,7 @@ Per account (ACCOUNT is ANIME, HOLLYWOOD, INDIAN, DEV, INDIA_NEWS):
   X_HASHTAGS_<ACCOUNT>      true to add a hashtag to this account's posts
 
 Global:
-  X_DAILY_CAP               hard max of API posts per account per UTC day
+  X_DAILY_CAP               hard max of API posts per account per day (IST)
                             (default: X_POSTS_PER_DAY, which is 4)
   X_MIN_GAP_MINUTES         minutes between posts (default 150, see post_plan)
   X_HASHTAGS                true to add hashtags on every account (default false).
@@ -24,11 +24,9 @@ Global:
 """
 
 import asyncio
-import json
 import os
 import re
-import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.config import TWITTER_API_KEY, TWITTER_API_SECRET
 from app.services import post_plan
@@ -39,8 +37,6 @@ DAILY_CAP = int(os.getenv("X_DAILY_CAP") or post_plan.POSTS_PER_DAY)
 MIN_GAP_MINUTES = post_plan.MIN_GAP_MINUTES
 INCLUDE_LINKS = os.getenv("X_INCLUDE_LINKS", "false").strip().lower() == "true"
 
-_STATE_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "data", "x_post_log.json")
-_state_lock = threading.Lock()
 _clients: dict = {}
 
 URL_RE = re.compile(r"https?://\S+")
@@ -86,63 +82,38 @@ def _client(account: str):
     return _clients[account]
 
 
-# ── Post log: daily cap and spacing ──────────────────────────────────────────
+# ── Daily cap and spacing ────────────────────────────────────────────────────
+# Counted from the posted drafts in the draft store (MongoDB), the same data
+# the dashboard's posting plan uses. A local file would be wiped every time
+# Render restarts the server, and the cap with it.
 
-def _load_state() -> dict:
-    if os.path.exists(_STATE_PATH):
-        try:
-            with open(_STATE_PATH, encoding="utf-8") as handle:
-                return json.load(handle)
-        except Exception:
-            return {}
-    return {}
-
-
-def _save_state(state: dict) -> None:
-    os.makedirs(os.path.dirname(_STATE_PATH), exist_ok=True)
-    tmp = _STATE_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(state, handle)
-    os.replace(tmp, _STATE_PATH)
+async def _posted_times(account: str) -> list[datetime]:
+    from app.services import draft_store
+    since = datetime.now(timezone.utc) - timedelta(hours=30)
+    recent = await draft_store.recent_drafts(account, since)
+    return [t for t in (draft_store.posted_time(d) for d in recent) if t]
 
 
-def _today() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+def _today_count(times: list[datetime]) -> int:
+    """Posts since midnight India time, the day the posting plan uses."""
+    day_start = post_plan.now_ist().replace(hour=0, minute=0, second=0, microsecond=0)
+    return sum(1 for t in times if t >= day_start)
 
 
-def posts_today(account: str) -> int:
-    entry = _load_state().get(account, {})
-    return entry.get("count", 0) if entry.get("day") == _today() else 0
+async def posts_today(account: str) -> int:
+    return _today_count(await _posted_times(account))
 
 
-def minutes_since_last_post(account: str) -> float:
-    last = _load_state().get(account, {}).get("last_post")
-    if not last:
-        return float("inf")
-    delta = datetime.now(timezone.utc) - datetime.fromisoformat(last)
-    return delta.total_seconds() / 60
-
-
-def _record_post(account: str) -> None:
-    with _state_lock:
-        state = _load_state()
-        entry = state.get(account, {})
-        if entry.get("day") != _today():
-            entry = {"day": _today(), "count": 0}
-        entry["count"] = entry.get("count", 0) + 1
-        entry["last_post"] = datetime.now(timezone.utc).isoformat()
-        state[account] = entry
-        _save_state(state)
-
-
-def can_autopost(account: str) -> tuple[bool, str]:
+async def can_autopost(account: str) -> tuple[bool, str]:
     if account_mode(account) != "auto":
         return False, "account is not in auto mode"
-    if posts_today(account) >= DAILY_CAP:
+    times = await _posted_times(account)
+    if _today_count(times) >= DAILY_CAP:
         return False, f"daily cap of {DAILY_CAP} reached"
-    gap = minutes_since_last_post(account)
-    if gap < MIN_GAP_MINUTES:
-        return False, f"last post was {gap:.0f} min ago (gap is {MIN_GAP_MINUTES})"
+    if times:
+        gap = (datetime.now(timezone.utc) - max(times)).total_seconds() / 60
+        if gap < MIN_GAP_MINUTES:
+            return False, f"last post was {gap:.0f} min ago (gap is {MIN_GAP_MINUTES})"
     if not post_plan.in_window(account):
         return False, "outside this account's posting hours"
     return True, ""
@@ -200,7 +171,7 @@ async def post_to_x(account: str, tweets: list[str] | str) -> dict:
         return {"ok": False, "url": "", "error": "nothing left to post after removing links"}
     if not has_credentials(account):
         return {"ok": False, "url": "", "error": f"no X tokens for '{account}'"}
-    if posts_today(account) >= DAILY_CAP:
+    if await posts_today(account) >= DAILY_CAP:
         return {"ok": False, "url": "", "error": f"daily cap of {DAILY_CAP} reached"}
 
     ids, error = await asyncio.to_thread(_post_sync, account, tweets)
@@ -208,7 +179,6 @@ async def post_to_x(account: str, tweets: list[str] | str) -> dict:
         print(f"❌ X post failed for {account}: {error}")
         return {"ok": False, "url": "", "error": error}
 
-    _record_post(account)
     url = f"https://x.com/{account_handle(account)}/status/{ids[0]}"
     if error:
         print(f"⚠️ Thread stopped after {len(ids)}/{len(tweets)} posts on {account}: {error}")

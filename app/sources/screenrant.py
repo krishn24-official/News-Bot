@@ -17,7 +17,6 @@ async def fetch_screenrant_news():
     feed = feedparser.parse(url)
 
     articles = []
-    current_time = time.time()
     last_24_hours = 24 * 60 * 60
 
     for entry in feed.entries:
