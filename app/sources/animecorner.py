@@ -13,7 +13,11 @@ def clean_description(text: str) -> str:
 async def fetch_animecorner_news():
 
     url = "https://animecorner.me/feed/"
-    feed = feedparser.parse(url)
+    try:
+        feed = feedparser.parse(url)
+    except Exception as e:
+        print("AnimeCorner RSS error:", e)
+        return []
 
     articles = []
 

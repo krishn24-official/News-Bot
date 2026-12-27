@@ -15,7 +15,11 @@ async def fetch_studio_press():
 
     for feed in PRESS_FEEDS:
 
-        rss = feedparser.parse(feed)
+        try:
+            rss = feedparser.parse(feed)
+        except Exception as e:
+            print("Studio press RSS error:", e)
+            continue
 
         for entry in rss.entries[:5]:
             published_at = parse_published_entry(entry)

@@ -1,7 +1,8 @@
 import feedparser
 import asyncio
 from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
+
+from app.services.date_utils import parse_published_entry
 
 RSS_SOURCES = [
     # Hollywood Trade Press
@@ -57,12 +58,7 @@ async def fetch_single_rss_source(source: dict) -> list[dict]:
         description = re.sub(r'<[^>]+>', '', description).strip()
         
         # Parse published date
-        published_at = datetime.now(timezone.utc)
-        if hasattr(entry, "published"):
-            try:
-                published_at = parsedate_to_datetime(entry.published)
-            except Exception:
-                pass
+        published_at = parse_published_entry(entry) or datetime.now(timezone.utc)
                 
         if title and link:
             articles.append({

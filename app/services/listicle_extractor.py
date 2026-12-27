@@ -40,7 +40,7 @@ async def extract_list_items(url: str, raw_html: str = None, limit: int = 20) ->
                 continue
                 
             # Strip leading numbering like "16. ", "#15 - ", "15)"
-            clean_text = re.sub(r'^(#?\d+[\.\-\)]\s*)+', '', text).strip()
+            clean_text = re.sub(r'^(#?\d+\s*[\.\-\)]\s*)+', '', text).strip()
             
             if clean_text:
                 items.append(clean_text)

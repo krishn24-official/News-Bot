@@ -14,7 +14,11 @@ def clean_description(text: str) -> str:
 async def fetch_ann_news():
 
     url = "https://www.animenewsnetwork.com/all/rss.xml"
-    feed = feedparser.parse(url)
+    try:
+        feed = feedparser.parse(url)
+    except Exception as e:
+        print("ANN RSS error:", e)
+        return []
 
     articles = []
     last_24_hours = 24 * 60 * 60

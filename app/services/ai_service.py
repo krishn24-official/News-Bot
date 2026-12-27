@@ -172,8 +172,12 @@ async def classify_and_extract(title: str, description: str = "") -> dict:
     except Exception:
         print("⚠️ classify_and_extract: could not parse JSON:", raw[:120])
         return default_result
-        
+
+    if not isinstance(data, dict):
+        return default_result
     category_raw = data.get("category", "")
+    if not isinstance(category_raw, str):
+        category_raw = ""
     entities_raw = data.get("entities", [])
     
     valid_categories = ["Movies", "TV Shows", "Anime", "Manga", "Games", "Tech", "Other"]
@@ -274,7 +278,8 @@ def _trim_to_sentence(body: str, limit: int) -> str:
     if len(body) <= limit:
         return body
     window = body[:limit]
-    last = max(window.rfind(p) for p in (".", "!", "?"))
+    ends = [m.start() for m in re.finditer(r"[.!?](?!\d)", body[:limit + 1]) if m.start() < limit]
+    last = ends[-1] if ends else -1
     if last > limit // 3:
         return window[: last + 1].strip()
     cut = window.rsplit(" ", 1)[0].rstrip(",;: ")
@@ -394,7 +399,8 @@ _BAIT_RE = re.compile(
     r"click|link in bio|let me know|sound off|tell me|vote|who agrees)\b",
     re.I,
 )
-_SENTENCE_RE = re.compile(r"[^.!?\n]+[.!?]*")
+# A dot before a digit is a decimal point ("2.5 crore"), not the end of a sentence.
+_SENTENCE_RE = re.compile(r"(?:[^.!?\n]|\.(?=\d))+[.!?]*")
 
 
 def find_bait(text: str) -> list[str]:
