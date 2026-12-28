@@ -83,6 +83,11 @@ async def create_indexes():
         if "created_at_1" not in tweet_indexes:
             await tweets_collection.create_index("created_at")
 
+        # Trend checks run for every entity of every article: without these, each one reads the
+        # whole collection, which only grows.
+        await entity_mentions_collection.create_index([("entity_key", 1), ("mentioned_at", -1)])
+        await trend_status_collection.create_index("entity_key")
+
         print("✅ DB indexes ready")
 
     except Exception as e:
@@ -245,9 +250,9 @@ async def mark_tweet_posted(tweet_id: str):
 
 
 # 🔥 Get all stored news
-async def get_all_news():
+async def get_all_news(limit: int = 100, skip: int = 0):
     news_list = []
-    async for article in collection.find().sort("_id", -1):
+    async for article in collection.find().sort("_id", -1).skip(skip).limit(limit):
         article["_id"] = str(article["_id"])
         news_list.append(article)
     return news_list

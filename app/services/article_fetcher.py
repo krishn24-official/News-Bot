@@ -3,8 +3,11 @@ import html as html_lib
 import re
 from urllib.parse import urljoin
 
-import httpx
 import trafilatura
+
+from app.services import safe_http
+
+MAX_HTML_BYTES = 3 * 1024 * 1024
 
 async def fetch_html(url: str, timeout: float = 8.0) -> str:
     """
@@ -14,17 +17,13 @@ async def fetch_html(url: str, timeout: float = 8.0) -> str:
     if not url:
         return ""
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-            }
-            response = await client.get(url, headers=headers)
-            if response.status_code != 200:
-                print(f"⚠️ HTML fetch failed for {url}: status {response.status_code}")
-                return ""
-            return response.text
+        page = await safe_http.download(url, max_bytes=MAX_HTML_BYTES, timeout=timeout, truncate=True)
+        if page.status != 200:
+            print(f"⚠️ HTML fetch failed for {url}: status {page.status}")
+            return ""
+        return page.text
     except Exception as e:
-        print(f"⚠️ HTML fetch failed for {url}: {e}")
+        print(f"⚠️ HTML fetch failed for {url}: {e!r}")
         return ""
 
 

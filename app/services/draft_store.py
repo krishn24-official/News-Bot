@@ -250,6 +250,33 @@ async def update_draft(draft_id: str, **fields) -> dict | None:
         return drafts[draft_id]
 
 
+async def move_draft(draft_id: str, status: str, allowed_from: set[str]) -> dict | None:
+    """
+    Changes the status only if it is one of allowed_from, in one step. A draft
+    that went out through the X API (it has a post_url) never goes back to
+    pending. None if it is gone or in another state.
+    """
+    fields = {"status": status, "posted_at": _now() if status == "posted" else None}
+    if await _mongo_ready():
+        try:
+            query: dict = {"id": draft_id, "status": {"$in": sorted(allowed_from)}}
+            if status == "pending":
+                query["post_url"] = {"$in": ["", None]}
+            doc = await drafts_collection.find_one_and_update(
+                query, {"$set": fields}, return_document=ReturnDocument.AFTER)
+            return _public(doc) if doc else None
+        except Exception as e:
+            _mongo_failed(e)
+    with _file_lock:
+        drafts = _file_load()
+        draft = drafts.get(draft_id)
+        if not draft or draft.get("status") not in allowed_from or (status == "pending" and draft.get("post_url")):
+            return None
+        draft.update({k: v.isoformat() if isinstance(v, datetime) else v for k, v in fields.items()})
+        _file_save(drafts)
+        return draft
+
+
 async def claim_draft(draft_id: str) -> dict | None:
     """pending → posting, atomically. None if it is gone or someone else took it."""
     if await _mongo_ready():

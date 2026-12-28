@@ -3,19 +3,16 @@ load_dotenv()
 
 import asyncio
 import hmac
-import ipaddress
 import os
-import socket
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urljoin, urlparse
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.scheduler                   import start_scheduler
 from app.services.pipeline           import run_pipeline, pipeline_state
-from app.services                    import draft_store, x_poster, post_plan
+from app.services                    import draft_store, x_poster, post_plan, safe_http
 from app.db                          import get_all_news, create_indexes
 
 app = FastAPI()
@@ -166,40 +163,20 @@ async def api_drafts(account: str = "", status: str = "pending", limit: int = 10
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 
-def _public_host(url: str) -> bool:
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    try:
-        infos = socket.getaddrinfo(parsed.hostname, parsed.port or None, proto=socket.IPPROTO_TCP)
-    except OSError:
-        return False
-    return all(ipaddress.ip_address(info[4][0]).is_global for info in infos)
-
-
 async def _fetch_image(url: str) -> tuple[bytes, str]:
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                             "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-        for _ in range(4):
-            if not await asyncio.to_thread(_public_host, url):
-                raise HTTPException(400, "Image address is not allowed.")
-            async with client.stream("GET", url, headers=headers) as res:
-                if res.is_redirect:
-                    url = urljoin(url, res.headers.get("location", ""))
-                    continue
-                if res.status_code != 200:
-                    raise HTTPException(502, f"Image site answered {res.status_code}.")
-                kind = res.headers.get("content-type", "").split(";")[0].strip().lower()
-                if not kind.startswith("image/") or kind == "image/svg+xml":
-                    raise HTTPException(502, "That link is not a picture.")
-                data = bytearray()
-                async for chunk in res.aiter_bytes():
-                    data.extend(chunk)
-                    if len(data) > MAX_IMAGE_BYTES:
-                        raise HTTPException(502, "Image is too large.")
-                return bytes(data), kind
-    raise HTTPException(502, "Too many redirects.")
+    try:
+        image = await safe_http.download(url, max_bytes=MAX_IMAGE_BYTES)
+    except safe_http.BlockedAddress:
+        raise HTTPException(400, "Image address is not allowed.")
+    except safe_http.TooLarge:
+        raise HTTPException(502, "Image is too large.")
+    except (safe_http.DownloadError, httpx.HTTPError):
+        raise HTTPException(502, "Could not load the image.")
+    if image.status != 200:
+        raise HTTPException(502, f"Image site answered {image.status}.")
+    if not image.content_type.startswith("image/") or image.content_type == "image/svg+xml":
+        raise HTTPException(502, "That link is not a picture.")
+    return image.body, image.content_type
 
 
 @app.get("/img/{draft_id}")
@@ -218,29 +195,37 @@ async def draft_image(draft_id: str):
     })
 
 
+async def _move(draft_id: str, status: str, allowed_from: set[str]) -> dict:
+    """Changes a draft's status, but only from the states that make sense (checked atomically)."""
+    draft = await draft_store.move_draft(draft_id, status, allowed_from)
+    if draft is not None:
+        return {"draft": draft}
+    current = await draft_store.get_draft(draft_id)
+    if current is None:
+        raise HTTPException(404, "Draft not found.")
+    if current["status"] == status:
+        return {"draft": current}   # a second tap on the same button
+    if current["status"] == "posting":
+        raise HTTPException(409, "This draft is being posted to X right now.")
+    if current.get("post_url"):
+        raise HTTPException(409, "This draft is already on X. Moving it back could post it twice.")
+    raise HTTPException(409, f"This draft is already {current['status']}.")
+
+
 @app.post("/api/drafts/{draft_id}/skip", dependencies=[Depends(require_key)])
 async def api_skip(draft_id: str):
-    draft = await draft_store.update_draft(draft_id, status="skipped")
-    if draft is None:
-        raise HTTPException(404, "Draft not found.")
-    return {"draft": draft}
+    return await _move(draft_id, "skipped", {"pending"})
 
 
 @app.post("/api/drafts/{draft_id}/done", dependencies=[Depends(require_key)])
 async def api_done(draft_id: str):
     """You posted it yourself (Open in X), so mark it as posted."""
-    draft = await draft_store.update_draft(draft_id, status="posted")
-    if draft is None:
-        raise HTTPException(404, "Draft not found.")
-    return {"draft": draft}
+    return await _move(draft_id, "posted", {"pending", "skipped"})
 
 
 @app.post("/api/drafts/{draft_id}/restore", dependencies=[Depends(require_key)])
 async def api_restore(draft_id: str):
-    draft = await draft_store.update_draft(draft_id, status="pending")
-    if draft is None:
-        raise HTTPException(404, "Draft not found.")
-    return {"draft": draft}
+    return await _move(draft_id, "pending", {"skipped", "posted"})
 
 
 @app.post("/api/drafts/{draft_id}/post", dependencies=[Depends(require_key)])
@@ -276,5 +261,6 @@ async def run_now():
 
 
 @app.get("/news", dependencies=[Depends(require_key)])
-async def get_news():
-    return await get_all_news()
+async def get_news(limit: int = Query(default=100, ge=1, le=500), skip: int = Query(default=0, ge=0)):
+    """Stored articles, newest first."""
+    return await get_all_news(limit, skip)

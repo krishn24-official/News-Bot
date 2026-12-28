@@ -67,3 +67,16 @@ def test_old_articles_are_dropped():
 
 def test_links_are_removed_before_posting():
     assert x_poster.prepare_for_x(["Good news https://example.com/a", "https://example.com/b"]) == ["Good news"]
+
+
+def test_one_broken_source_does_not_stop_the_cycle(cycle, monkeypatch):
+    async def broken():
+        raise RuntimeError("the site changed")
+
+    async def hangs():
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(pipeline, "fetch_mal_news", broken)
+    monkeypatch.setattr(pipeline, "fetch_imdb_news", hangs)
+    monkeypatch.setattr(pipeline, "SOURCE_TIMEOUT_SECONDS", 0.05)
+    assert cycle() == 1

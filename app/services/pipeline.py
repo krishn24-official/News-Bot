@@ -191,44 +191,43 @@ async def handle_trend_deepdive(entity_key: str, display_name: str, article: dic
         print(f"❌ Deep-dive error for '{display_name}':", repr(e))
 
 
+# Sources fetched at the same time. The free server has little memory and CPU.
+SOURCES_AT_ONCE = 4
+SOURCE_TIMEOUT_SECONDS = 120
+
+
+async def _fetch_all_sources() -> list[dict]:
+    """Every source's articles. One source that fails or hangs does not cost the others their cycle."""
+    sources = [
+        fetch_youtube_news, fetch_animecorner_news, fetch_ann_news,
+        # fetch_screenrant_news,
+        fetch_crunchyroll_news, fetch_mal_news, fetch_boxoffice_news,
+        # fetch_trending_anime,
+        fetch_imdb_news, fetch_studio_press, fetch_hackernews_news, fetch_github_trending,
+        fetch_devto_news, fetch_reddit_programming_news, fetch_all_rss_sources,
+    ]
+    slots = asyncio.Semaphore(SOURCES_AT_ONCE)
+
+    async def fetch(source) -> list[dict]:
+        async with slots:
+            return await asyncio.wait_for(source(), SOURCE_TIMEOUT_SECONDS)
+
+    results = await asyncio.gather(*(fetch(source) for source in sources), return_exceptions=True)
+    articles: list[dict] = []
+    for source, result in zip(sources, results):
+        if isinstance(result, Exception):
+            print(f"⚠️ {getattr(source, '__name__', 'A source')} failed: {result!r}")
+        else:
+            articles.extend(result or [])
+    return articles
+
+
 async def _run_pipeline_cycle() -> int:
 
     print("🚀 Running News Pipeline...")
 
     # ── Fetch from all sources ───────────────────────────────────────────────
-    youtube_articles     = await fetch_youtube_news()
-    animecorner_articles = await fetch_animecorner_news()
-    ann_articles         = await fetch_ann_news()
-    # screenrant_articles  = await fetch_screenrant_news()
-    crunchyroll_articles = await fetch_crunchyroll_news()
-    mal_articles         = await fetch_mal_news()
-    boxoffice_articles   = await fetch_boxoffice_news()
-    # trending_articles    = await fetch_trending_anime()
-    imdb_news            = await fetch_imdb_news()
-    studio_news          = await fetch_studio_press()
-    hn_news              = await fetch_hackernews_news()
-    gh_trending          = await fetch_github_trending()
-    devto_news           = await fetch_devto_news()
-    reddit_prog          = await fetch_reddit_programming_news()
-    rss_articles         = await fetch_all_rss_sources()
-
-    all_articles = (
-        youtube_articles
-        + animecorner_articles
-        + ann_articles
-        # + screenrant_articles
-        + crunchyroll_articles
-        + mal_articles
-        + boxoffice_articles
-        # + trending_articles
-        + imdb_news
-        + studio_news
-        + hn_news
-        + gh_trending
-        + devto_news
-        + reddit_prog
-        + rss_articles
-    )
+    all_articles = await _fetch_all_sources()
 
     print("📰 Total Articles:", len(all_articles))
     print(f"🔎 Will filter and send up to {MAX_POSTS_PER_CYCLE} posts this cycle")
